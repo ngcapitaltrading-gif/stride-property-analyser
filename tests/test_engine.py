@@ -1299,3 +1299,19 @@ def test_simulation_throttle(client):
     second = client.post("/api/montecarlo", json={"base_inputs": {}, "n": 50}).get_json()
     assert "error" in second and "try again" in second["error"]
     app._last_sim.clear()
+
+
+def test_sim_throttle_is_race_free():
+    # Two requests arriving at the same instant: exactly one passes, one throttles.
+    import threading
+    app._last_sim.clear()
+    barrier = threading.Barrier(2)
+    results = []
+    def hit():
+        barrier.wait()
+        with app.app.test_request_context(headers={"X-Forwarded-For": "203.0.113.9"}):
+            results.append(app._sim_throttled())
+    ts = [threading.Thread(target=hit) for _ in range(2)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert sorted(results) == [False, True]
+    app._last_sim.clear()

@@ -3035,6 +3035,7 @@ def _validation_error(errors):
 
 # Lightweight per-IP throttle for the CPU-heavy simulation endpoints (public site).
 _last_sim = {}
+_sim_lock = threading.Lock()
 SIM_MIN_INTERVAL = 3.0   # seconds between simulation runs per IP
 
 
@@ -3042,11 +3043,14 @@ def _sim_throttled():
     ip = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
           or request.remote_addr or "?")
     now = time.time()
-    if now - _last_sim.get(ip, 0) < SIM_MIN_INTERVAL:
-        return True
-    _last_sim[ip] = now
-    if len(_last_sim) > 5000:   # bound memory
-        _last_sim.clear()
+    # Atomic check-and-set: without the lock, two simultaneous requests both read
+    # the old timestamp before either writes, and both slip through (verified live).
+    with _sim_lock:
+        if now - _last_sim.get(ip, 0) < SIM_MIN_INTERVAL:
+            return True
+        _last_sim[ip] = now
+        if len(_last_sim) > 5000:   # bound memory
+            _last_sim.clear()
     return False
 
 
