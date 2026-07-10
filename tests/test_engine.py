@@ -1166,3 +1166,41 @@ def test_tic_split_uses_each_investors_marginal():
     y1 = r["years"][0]
     m1 = app.marginal_rate(120_000, 0.02, year=2025)
     assert y1["ng_saving_inv1"] == pytest.approx(abs(y1["net_taxable"]) * 0.7 * m1, abs=1.0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  STRUCTURE AUDIT ROUND 2 — personal attribution + trust beneficiary CGT
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_entity_property_result_stays_out_of_personal_tax():
+    # SMSF/company: quarantined results never reach a personal return — the per-year
+    # personal tax table and investor cards must show zero personal gearing benefit.
+    for s in ("smsf", "company"):
+        r = app.PropertyModel({"ownership_structure": s}).run()
+        assert r["tax_schedule"]["inv1"][0]["gearing_benefit"] == 0.0
+        assert r["tax_schedule"]["inv1"][0]["taxable_income"] == pytest.approx(120_000, abs=1)
+        assert r["investors"][0]["ng_saving_y1"] == 0.0
+
+
+def test_trust_distributes_only_positive_income_to_personal():
+    # Geared trust years: nothing reaches beneficiaries' personal returns.
+    r = app.PropertyModel({"ownership_structure": "trust"}).run()
+    assert r["tax_schedule"]["inv1"][0]["gearing_benefit"] == 0.0
+
+
+def test_quarantined_individual_shows_no_personal_benefit():
+    r = app.PropertyModel({"year_of_purchase": 2027, "new_or_established": "Established"}).run()
+    assert r["tax_schedule"]["inv1"][0]["gearing_benefit"] == 0.0
+
+
+def test_trust_cgt_at_each_beneficiarys_marginal_rate():
+    # Trust gains distribute per beneficiary — inv1 and inv2 must carry DIFFERENT
+    # marginal rates when their incomes differ (was wrongly inv1's rate for both).
+    r = app.PropertyModel({"ownership_structure": "trust"}).run()
+    c1, c2 = r["cgt"]["inv1"], r["cgt"]["inv2"]
+    # same gain per 50% share, different tax -> different rates applied
+    assert c1["gross_cg"] == pytest.approx(c2["gross_cg"], abs=2)
+    assert c1["cgt_tax"] > c2["cgt_tax"]
+    # recapture at each beneficiary's marginal: 39% vs 32% at sale-year incomes
+    assert c1["recapture_tax"] / 9_000 == pytest.approx(0.39, abs=1e-3)
+    assert c2["recapture_tax"] / 9_000 == pytest.approx(0.32, abs=1e-3)

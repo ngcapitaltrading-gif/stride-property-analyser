@@ -1659,8 +1659,16 @@ class PropertyModel:
             disc2 = float(inp["inv2_cgt_discount"])
         else:
             sp = structure_params(structure, company_rate)
-            mtr1_cgt = mtr2_cgt = effective_tax_rate(inv1_income * ig_sale, float(inp["inv1_medicare_rate"]),
-                                                     structure, company_rate, year=sale_year_cal)
+            if sp["flat_tax_rate"] is not None:
+                # SMSF / company: entity-level flat rate.
+                mtr1_cgt = mtr2_cgt = sp["flat_tax_rate"]
+            else:
+                # Trust: gains distribute to each beneficiary at THEIR marginal rate
+                # (consistent with the per-year trust income treatment).
+                mtr1_cgt = marginal_rate(inv1_income * ig_sale, float(inp["inv1_medicare_rate"]),
+                                         year=sale_year_cal)
+                mtr2_cgt = marginal_rate(inv2_income * ig_sale, float(inp["inv2_medicare_rate"]),
+                                         year=sale_year_cal)
             disc1 = disc2 = sp["cgt_discount"]
 
         # CGT under the 2026-27 reform (apportioned across 1 Jul 2027). Per investor,
@@ -1930,11 +1938,17 @@ class PropertyModel:
              bool(inp["inv2_private_health"]), float(inp["inv2_cgt_discount"]), cgt2),
         ]
         py = int(inp["year_of_purchase"])
+        structure = inp.get("ownership_structure", "individual")
         for key, name, income, share, med, hecs, phealth, cgtd, cgt in configs:
             mtr = marginal_rate(income, med, year=py)
             tax_salary = income_tax(income, phealth, hecs, med, year=py)
             y1 = years[0]
-            rental_share = y1["net_taxable"] * share
+            if structure == "individual" and not y1.get("ng_quarantined"):
+                rental_share = y1["net_taxable"] * share
+            elif structure == "trust":
+                rental_share = max(0.0, y1["net_taxable"] - y1.get("loss_absorbed", 0)) * share
+            else:
+                rental_share = 0.0   # entity-quarantined: nothing reaches the personal return
             combined_income = income + rental_share
             tax_combined = income_tax(combined_income, phealth, hecs, med, year=py)
             ng_saving_y1 = tax_salary["total"] - tax_combined["total"]
@@ -1975,7 +1989,11 @@ class PropertyModel:
         Tool 1 — per-investor, per-year tax position: tax computed WITH vs WITHOUT the
         property's rental result at the actual (year-aware) brackets, so the true
         gearing benefit is shown rather than a flat marginal approximation.
+        Structure-aware: only amounts that actually reach a personal return are
+        included — individuals take the full share; trusts distribute positive income
+        (net of absorbed losses); SMSF/company results stay inside the entity.
         """
+        structure = inp.get("ownership_structure", "individual")
         out = {"inv1": [], "inv2": []}
         for key in ("inv1", "inv2"):
             income = float(inp[key + "_other_income"])
@@ -1991,7 +2009,13 @@ class PropertyModel:
                 yo = years[i]
                 cal = yo["calendar_year"]
                 income_y = income * (1 + income_growth) ** i
-                rental_share = yo["net_taxable"] * share
+                if structure == "individual" and not yo.get("ng_quarantined"):
+                    rental_share = yo["net_taxable"] * share
+                elif structure == "trust":
+                    # only positive trust income (after absorbing carried losses) distributes
+                    rental_share = max(0.0, yo["net_taxable"] - yo.get("loss_absorbed", 0)) * share
+                else:
+                    rental_share = 0.0   # quarantined in the entity (or post-reform individual)
                 without = income_tax(income_y, ph, hecs, med, year=cal, super_contribution=sc)
                 with_ = income_tax(income_y + rental_share, ph, hecs, med, year=cal, super_contribution=sc)
                 brk = brackets_for_year(cal)
