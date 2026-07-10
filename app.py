@@ -1034,7 +1034,8 @@ def cgt_calculation(cost_base, sale_proceeds, selling_costs, div43_claimed,
 def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_claimed,
                                 div40_recapture, hold_years, mtr, cgt_discount,
                                 acquisition_year, sale_year_cal, cap_growth, inflation_rate,
-                                pp_share, is_new_build=False, carried_loss=0.0):
+                                pp_share, is_new_build=False, carried_loss=0.0,
+                                min_tax_applies=True):
     """
     CGT under the 2026-27 Budget reform. From 1 Jul 2027 the 50% discount is replaced
     by cost-base INDEXATION + a 30% MINIMUM TAX. A gain straddling 1 Jul 2027 is
@@ -1045,6 +1046,9 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
     `carried_loss` = quarantined rental losses carried to sale — deductible against the
     gain before discount/indexation, applied to the NON-discounted (post-2027) portion
     first, which is what a rational taxpayer would do.
+    `min_tax_applies` — the 30% floor targets marginal-rate taxpayers (individuals and
+    trust beneficiaries); flat-rate entities (SMSF 15%, company statutory rate) keep
+    their own rate on the indexed gain.
     """
     # Sold entirely before the regime change -> legacy 50% discount method.
     if sale_year_cal < CGT_REGIME_CHANGE_YEAR:
@@ -1091,8 +1095,9 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
     losses_applied = loss_vs_post + loss_vs_pre
     losses_expired = carried_loss - losses_applied
 
+    post_rate = max(mtr, CGT_MIN_TAX_RATE) if min_tax_applies else mtr
     pre_tax = (pre_gain - loss_vs_pre) * (1 - discount) * mtr
-    post_tax = (post_gain - loss_vs_post) * max(mtr, CGT_MIN_TAX_RATE)
+    post_tax = (post_gain - loss_vs_post) * post_rate
 
     new_method_tax = pre_tax + post_tax
 
@@ -1133,7 +1138,7 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
         "post_tax": round(post_tax, 2),
         "value_at_2027": round(value_2027, 2),
         "indexed_cost_base": round(indexed_cb, 2),
-        "min_tax_applied": post_gain > 0 and mtr < CGT_MIN_TAX_RATE,
+        "min_tax_applied": min_tax_applies and post_gain > 0 and mtr < CGT_MIN_TAX_RATE,
         "elected": elected,
         "old_method_tax": round(old_method_tax, 2),
         "new_method_tax": round(new_method_tax, 2),
@@ -1674,7 +1679,8 @@ class PropertyModel:
                 return res
             return cgt_calculation_apportioned(cb, sp_price, sc, d43, d40, sale_year, mtr, disc,
                                                proj.acquisition_year, sale_year_cal, cap_growth,
-                                               inflation, pp_sh, is_new_build, carried_loss=closs)
+                                               inflation, pp_sh, is_new_build, carried_loss=closs,
+                                               min_tax_applies=structure in ("individual", "trust"))
 
         cgt_inv1 = _cgt(cost_base * inv1_share, sale_price * inv1_share, selling_costs * inv1_share,
                         div43_claimed * inv1_share, div40_recapture * inv1_share, mtr1_cgt, disc1,

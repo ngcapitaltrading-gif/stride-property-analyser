@@ -1096,3 +1096,55 @@ def test_vendored_assets_exist_and_served(client):
     assert "/static/vendor/tailwind.js" in page
     assert "cdn.tailwindcss.com" not in page
     assert client.get("/static/vendor/chart.umd.min.js").status_code == 200
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  STRUCTURE SEMANTICS AUDIT — 30% floor scoped to marginal-rate taxpayers
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _post2027_rate(structure, **extra):
+    base = {"year_of_purchase": 2028, "new_or_established": "Established",
+            "weekly_rent": 1500, "purchase_price": 500_000, "deposit_pct": 0.40,
+            "ownership_structure": structure, **extra}
+    c = app.PropertyModel(base).run()["cgt"]["combined"]
+    return c["post_tax"] / max(1.0, c["post_gain"])
+
+
+def test_min_tax_floor_scoped_by_structure():
+    # Individuals/trusts: max(marginal, 30%). Flat-rate entities keep their own rate.
+    assert _post2027_rate("smsf") == pytest.approx(0.15, abs=1e-3)
+    assert _post2027_rate("company") == pytest.approx(0.30, abs=1e-3)
+    assert _post2027_rate("company", company_tax_rate=0.25) == pytest.approx(0.25, abs=1e-3)
+    assert _post2027_rate("individual", inv1_other_income=30_000,
+                          inv2_other_income=30_000) == pytest.approx(0.30, abs=1e-3)
+    assert _post2027_rate("trust") > 0.30   # beneficiary marginal above the floor
+
+
+def test_entity_cgt_full_formula_with_carried_losses():
+    # Entity sold pre-2027: cgt = max(0, gain - carried losses) x (1-disc) x rate.
+    r = app.PropertyModel({"year_of_purchase": 2024, "target_sale_year": 2,
+                           "hold_period_years": 2, "ownership_structure": "smsf"}).run()
+    c = r["cgt"]["combined"]
+    carried = r["carried_loss_schedule"][-1]["carried_loss_balance"]
+    expected = max(0, max(0, c["gross_cg"]) - carried) * (1 - 0.3333) * 0.15
+    assert c["cgt_tax"] == pytest.approx(expected, abs=2.0)
+    assert c["carried_loss_applied"] + c["carried_loss_expired"] == pytest.approx(carried, abs=2.0)
+
+
+def test_positive_gearing_taxed_at_structure_rate():
+    pos = {"weekly_rent": 1500, "purchase_price": 500_000, "deposit_pct": 0.40}
+    for s, rate in [("smsf", 0.15), ("company", 0.30)]:
+        y1 = app.PropertyModel({**pos, "ownership_structure": s}).run()["years"][0]
+        assert -y1["ng_saving"] == pytest.approx(y1["net_taxable"] * rate, abs=2.0)
+
+
+def test_joint_tenants_forces_even_split():
+    r = app.PropertyModel({"ownership_type": "Joint Tenants", "inv1_ownership_pct": 0.8}).run()
+    assert r["meta"]["inv1_share"] == 0.5
+
+
+def test_tic_split_uses_each_investors_marginal():
+    r = app.PropertyModel({"inv1_ownership_pct": 0.70}).run()
+    y1 = r["years"][0]
+    m1 = app.marginal_rate(120_000, 0.02, year=2025)
+    assert y1["ng_saving_inv1"] == pytest.approx(abs(y1["net_taxable"]) * 0.7 * m1, abs=1.0)
