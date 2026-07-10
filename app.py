@@ -79,17 +79,16 @@ NG_QUARANTINE_FY_START = 2027  # quarantine bites from FY2027-28 (1 Jul 2027)
 CGT_REGIME_CHANGE_YEAR = 2027  # 1 Jul 2027
 CGT_MIN_TAX_RATE = 0.30
 
-# Simplified HELP/HECS repayment thresholds 2024-25 (income, rate)
-HELP_THRESHOLDS = [
-    (54_435, 0.01), (62_851, 0.02), (66_621, 0.025), (70_619, 0.03),
-    (74_856, 0.035), (79_347, 0.04), (84_108, 0.045), (89_155, 0.05),
-    (94_504, 0.055), (100_175, 0.06), (106_186, 0.065), (112_557, 0.07),
-    (119_310, 0.075), (126_468, 0.08), (134_057, 0.085), (142_101, 0.09),
-    (150_627, 0.095), (159_664, 0.10),
-]
+# HELP/HECS compulsory repayments — 2025-26 MARGINAL system: nil to $67,000,
+# 15c per dollar $67,001-$125,000, $8,700 + 17c per dollar $125,001-$179,285,
+# then 10% of TOTAL repayment income from $179,286.
+HELP_MIN_THRESHOLD = 67_000
+HELP_TIER2_START = 125_000
+HELP_FLAT_START = 179_286
 
 # Medicare Levy Surcharge tiers (singles) — income, rate
-MLS_TIERS = [(93_000, 0.0), (108_000, 0.01), (144_000, 0.0125), (float('inf'), 0.015)]
+# Medicare Levy Surcharge tiers (singles, 2025-26): base $101k / $118k / $158k
+MLS_TIERS = [(101_000, 0.0), (118_000, 0.01), (158_000, 0.0125), (float('inf'), 0.015)]
 
 # Land tax 2024-25 progressive ladders. Each band: (lower, upper, base_at_lower, marginal_rate).
 # duty = base_at_lower + (land_value - lower) * marginal_rate. "general" = individual rates;
@@ -411,14 +410,15 @@ def medicare_levy_surcharge(income, private_health):
     return 0.015
 
 
-def help_repayment_rate(income, has_hecs):
-    if not has_hecs:
+def help_repayment(income, has_hecs):
+    """Compulsory HELP repayment under the 2025-26 marginal system (returns dollars)."""
+    if not has_hecs or income <= HELP_MIN_THRESHOLD:
         return 0.0
-    rate = 0.0
-    for threshold, r in HELP_THRESHOLDS:
-        if income >= threshold:
-            rate = r
-    return rate
+    if income <= HELP_TIER2_START:
+        return (income - HELP_MIN_THRESHOLD) * 0.15
+    if income < HELP_FLAT_START:
+        return 8_700 + (income - HELP_TIER2_START) * 0.17
+    return income * 0.10
 
 
 def income_tax(taxable_income, private_health=True, has_hecs=False, medicare=MEDICARE_LEVY,
@@ -436,7 +436,7 @@ def income_tax(taxable_income, private_health=True, has_hecs=False, medicare=MED
 
     med = _medicare_levy(ti, medicare)
     mls = ti * medicare_levy_surcharge(ti, private_health)
-    help_amt = ti * help_repayment_rate(ti, has_hecs)
+    help_amt = help_repayment(ti, has_hecs)
     # Division 293: extra 15% on concessional super contributions above $250k income.
     sc = max(0.0, float(super_contribution or 0))
     div293 = DIV293_RATE * max(0.0, min(sc, (ti + sc) - DIV293_THRESHOLD)) if sc else 0.0

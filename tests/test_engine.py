@@ -1204,3 +1204,50 @@ def test_trust_cgt_at_each_beneficiarys_marginal_rate():
     # recapture at each beneficiary's marginal: 39% vs 32% at sale-year incomes
     assert c1["recapture_tax"] / 9_000 == pytest.approx(0.39, abs=1e-3)
     assert c2["recapture_tax"] / 9_000 == pytest.approx(0.32, abs=1e-3)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  EXTERNAL AUDIT — rate-table currency (HELP marginal system, MLS 2025-26)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_help_marginal_system_2025_26():
+    # Published worked example: $100k income -> 15% of the $33k over $67k = $4,950.
+    assert app.help_repayment(100_000, True) == pytest.approx(4_950.0)
+    assert app.help_repayment(67_000, True) == 0.0
+    assert app.help_repayment(150_000, True) == pytest.approx(8_700 + 25_000 * 0.17)
+    assert app.help_repayment(200_000, True) == pytest.approx(20_000.0)   # 10% flat
+    assert app.help_repayment(200_000, False) == 0.0
+
+
+def test_mls_tiers_2025_26():
+    assert app.income_tax(100_000, private_health=False)["surcharge"] == 0.0
+    assert app.income_tax(110_000, private_health=False)["surcharge"] == pytest.approx(1_100.0)
+    assert app.income_tax(150_000, private_health=False)["surcharge"] == pytest.approx(150_000 * 0.0125)
+    assert app.income_tax(200_000, private_health=False)["surcharge"] == pytest.approx(3_000.0)
+
+
+def test_portfolio_recycling_tranche_arithmetic():
+    # Independent recomputation: A's usable equity at B's 2029 acquisition funds
+    # B's deposit; A's debt rises by exactly the released amount.
+    props = [{**app.DEFAULTS, "acquisition_year": 2025, "label": "A", "deposit_source": "cash"},
+             {**app.DEFAULTS, "acquisition_year": 2029, "label": "B",
+              "deposit_source": "released_equity"}]
+    port = app.PortfolioModel({"properties": props, "portfolio": {"recycling_enabled": True}}).run()
+    ue = 750_000 * 1.06 ** 5 * 0.80 - 600_000 - 20_000
+    ev = [e for e in port["acquisition_events"] if e["label"] == "B"][0]
+    assert ev["released_used"] == pytest.approx(min(ev["deposit_required"], ue), abs=2)
+    t2029 = [r for r in port["timeline"] if r["calendar_year"] == 2029][0]
+    assert t2029["total_debt"] == pytest.approx(1_200_000 + ev["released_used"], abs=600)
+
+
+def test_monte_carlo_p50_tracks_deterministic():
+    mc = app.monte_carlo({}, n=400)
+    det = app.PropertyModel({"_skip_regime_comparison": True}).run()["cgt"]["combined"]["after_tax_cg"]
+    assert mc["p10"] < mc["p50"] < mc["p90"]
+    assert abs(mc["p50"] - det) / det < 0.15
+
+
+def test_diminishing_value_uses_200pct_rate():
+    dv = app.depreciation_schedule(0, 0.025, 18_000, 8, "Diminishing Value", False, True)
+    assert dv[0]["div40"] == pytest.approx(4_500.0)
+    assert dv[1]["div40"] == pytest.approx(3_375.0)
