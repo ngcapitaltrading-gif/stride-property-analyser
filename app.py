@@ -289,7 +289,7 @@ VALIDATION = {
     "weekly_rent":       {"min": 100, "max": 5000, "step": 5, "type": "currency"},
     "occupancy_rate":    {"min": 0.50, "max": 1.0, "step": 0.01, "type": "pct"},
     "reletting_weeks":   {"min": 0, "max": 26, "step": 1, "type": "int"},
-    "letting_fee_weeks": {"min": 0, "max": 4, "step": 0.5, "type": "int"},
+    "letting_fee_weeks": {"min": 0, "max": 4, "step": 1, "type": "int"},
     "avg_tenancy_years": {"min": 1, "max": 10, "step": 1, "type": "int"},
     "rent_growth_rate":  {"min": 0.0, "max": 0.10, "step": 0.005, "type": "pct"},
     "capital_growth_rate": {"min": 0.0, "max": 0.15, "step": 0.005, "type": "pct"},
@@ -321,6 +321,7 @@ VALIDATION = {
 # Portfolio-level shared settings (one investor / couple building several properties).
 PORTFOLIO_DEFAULTS = {
     "benchmark_return": 0.075,
+    "benchmark_dist_yield": 0.02,
     "benchmark_contrib_mode": "lump_deposit",
     "discount_rate_npv": 0.07,
     "horizon_years": 30,
@@ -2365,11 +2366,17 @@ class PortfolioModel:
         attribution = return_attribution(income_total, capital_total)
         inflation = float(self.props_in[0].get("inflation_rate", DEFAULTS["inflation_rate"]))
 
-        # Benchmark: each tranche of out-of-pocket cash compounded from its
-        # acquisition year to the horizon end at benchmark_return.
+        # Benchmark: each tranche of out-of-pocket cash invested from its acquisition
+        # year to the horizon end — AFTER TAX, same basis as the single-property view
+        # (distributions taxed annually at the blended marginal rate, discounted CGT at exit).
         bench_ret = float(pcfg["benchmark_return"])
+        bench_dy = float(pcfg.get("benchmark_dist_yield", 0.02))
+        mtr_b = (marginal_rate(float(pcfg["inv1_other_income"]), float(pcfg["inv1_medicare_rate"]))
+                 + marginal_rate(float(pcfg["inv2_other_income"]), float(pcfg["inv2_medicare_rate"]))) / 2
         benchmark_wealth = sum(
-            a["cash_used"] * (1 + bench_ret) ** (end - a["acq_year"] + 1) for a in assets)
+            benchmark_projection(a["cash_used"], [], bench_ret, end - a["acq_year"] + 1,
+                                 mtr=mtr_b, dist_yield=bench_dy)
+            for a in assets if a["cash_used"] > 0)
         final_wealth = timeline[-1]["portfolio_wealth"]
 
         # Health
@@ -2470,6 +2477,9 @@ class PortfolioModel:
             deposit_source = p.get("deposit_source", "cash")
 
             # First build a provisional run to learn deposit + acquisition cost.
+            # (skip the old-vs-new comparison: it doubles runtime and portfolio
+            # outputs never read it)
+            pin["_skip_regime_comparison"] = True
             res0 = PropertyModel(pin).run()
             deposit_required = res0["kpis"]["cash_invested"]
 
@@ -2625,7 +2635,8 @@ def optimise_split(inp):
     for pct in range(5, 100, 5):
         s1 = pct / 100
         s2 = 1 - s1
-        test = {**base, "inv1_ownership_pct": s1, "ownership_type": "Tenants in Common"}
+        test = {**base, "inv1_ownership_pct": s1, "ownership_type": "Tenants in Common",
+                "_skip_regime_comparison": True}
         model = PropertyModel(test).run()
         y1 = model["years"][0]
         # ongoing tax: negative of NG saving (cost) summed to sale year
@@ -2644,7 +2655,8 @@ def optimise_split(inp):
 
     if fifty_tax is None:
         # interpolate 50/50
-        m = PropertyModel({**base, "inv1_ownership_pct": 0.5}).run()
+        m = PropertyModel({**base, "inv1_ownership_pct": 0.5,
+                           "_skip_regime_comparison": True}).run()
         fifty_tax = -m["investors"][0]["cum_ng_saving"] - m["investors"][1]["cum_ng_saving"] \
             + m["cgt"]["inv1"]["cgt_tax"] + m["cgt"]["inv1"]["recapture_tax"] \
             + m["cgt"]["inv2"]["cgt_tax"] + m["cgt"]["inv2"]["recapture_tax"]
@@ -2674,7 +2686,7 @@ def run_scenario(base_inputs, scenario_name):
                "occupancy_rate": 1 - sc["vacancy"],
                "inflation_rate": sc["inflation"],
                "repairs_maintenance": float(inp["repairs_maintenance"]) * sc["repairs_factor"]}
-    return PropertyModel(inp).run()
+    return PropertyModel({**inp, "_skip_regime_comparison": True}).run()
 
 
 def all_scenarios(base_inputs):
@@ -2712,7 +2724,7 @@ def run_stress(base_inputs, name):
     """Re-run the model under a named shock and grade survival (pass/fail)."""
     spec = STRESS_TESTS[name]
     inp, value_shock = _apply_stress_overrides({**DEFAULTS, **base_inputs}, spec["overrides"])
-    m = PropertyModel(inp).run()
+    m = PropertyModel({**inp, "_skip_regime_comparison": True}).run()
     years = m["years"]
     sale_year = m["meta"]["sale_year"]
     # One-off value haircut applied to equity for the survival check.
@@ -2757,7 +2769,7 @@ def buy_vs_rent(inp):
     Reports the crossover year (when buying overtakes investing) and the verdict.
     """
     full = {**DEFAULTS, **inp}
-    m = PropertyModel(full).run()
+    m = PropertyModel({**full, "_skip_regime_comparison": True}).run()
     sale_year = m["meta"]["sale_year"]
     years = m["years"]
     cash_invested = m["kpis"]["cash_invested"]
@@ -2868,7 +2880,8 @@ def monte_carlo(base_inputs, n=1000):
         ir = max(0.01, rng.normal(int_mu, 0.01))
         vac = rng.uniform(0.02, 0.12)
         inp = {**base, "capital_growth_rate": cg, "rent_growth_rate": rg,
-               "interest_rate": ir, "occupancy_rate": 1 - vac}
+               "interest_rate": ir, "occupancy_rate": 1 - vac,
+               "_skip_regime_comparison": True}
         m = PropertyModel(inp).run()
         results.append(m["cgt"]["combined"]["after_tax_cg"])
     arr = np.array(results)
@@ -2927,7 +2940,7 @@ def sensitivity_table(base_inputs, table_id):
     for a in v1vals:
         row = []
         for b in v2vals:
-            inp = {**base, v1n: a, v2n: b}
+            inp = {**base, v1n: a, v2n: b, "_skip_regime_comparison": True}
             m = PropertyModel(inp).run()
             row.append(round(_metric(m, cfg["metric"], base), 2))
         matrix.append(row)
@@ -3197,11 +3210,9 @@ def api_export_pdf():
         if errs:
             return _validation_error(errs)
         result = PropertyModel(inp).run()
-        pdf_bytes = build_pdf(inp, result)
-        path = os.path.join(os.path.dirname(__file__), "report.pdf")
-        with open(path, "wb") as f:
-            f.write(pdf_bytes)
-        return send_file(path, as_attachment=True, download_name="property_report.pdf")
+        from io import BytesIO
+        return send_file(BytesIO(build_pdf(inp, result)), as_attachment=True,
+                         download_name="property_report.pdf", mimetype="application/pdf")
     except Exception as e:
         return jsonify({"error": str(e)}), 200
 
