@@ -1,0 +1,13 @@
+# Render.com blueprint — free-tier web service for the AU Property Analyser.
+# Connect this repo at https://dashboard.render.com -> New -> Blueprint.
+services:
+  - type: web
+    name: au-property-analyser
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /api/defaults
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3

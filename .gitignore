@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+scenarios/
+report.pdf
+_srv.log
+_bat.log
+.pytest_cache/

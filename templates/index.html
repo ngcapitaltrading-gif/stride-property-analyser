@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AU Investment Property Analyser</title>
+<!-- Vendored locally so the dashboard works offline (no CDN dependency) -->
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/vendor/chartjs-plugin-datalabels.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#0D1B2A; --ink:#1A2433; --teal:#1B7F79; --gold:#C9A84C; --gold-soft:#E7D49B;
+    --inv1:#117A65; --inv2:#6C3483;
+    --pos:#1E7A3E; --neg:#C0392B; --warn:#E67E22;
+    --bg:#F4F6F9; --card:#FFFFFF; --border:#E8ECF2; --muted:#8A94A6; --line:#EEF1F5;
+  }
+  *{font-family:'Inter',system-ui,sans-serif;}
+  body{background:var(--bg);margin:0;color:var(--navy);-webkit-font-smoothing:antialiased;}
+  /* ── editorial design system ── */
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04),0 4px 12px rgba(16,24,40,.03);padding:18px 20px;}
+  .ctitle{font-size:12px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--ink);
+    display:flex;align-items:center;gap:8px;}
+  .ctitle::before{content:"";width:14px;height:2px;border-radius:2px;background:var(--gold);flex:none;}
+  .csub{font-size:12px;color:var(--muted);line-height:1.45;}
+  .divider{display:flex;align-items:center;gap:14px;margin:6px 0 2px;}
+  .divider .dnum{font-size:12px;font-weight:700;color:var(--gold);letter-spacing:.05em;}
+  .divider .dttl{font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ink);white-space:nowrap;}
+  .divider .dline{flex:1;height:1px;background:linear-gradient(90deg,var(--border),transparent);}
+  /* pill toggle groups */
+  .pill-group{display:inline-flex;background:#EDF0F5;border:1px solid var(--border);border-radius:11px;padding:3px;gap:2px;}
+  .pill{border:none!important;background:transparent;color:#5B6472;font-size:12px;font-weight:600;
+    padding:6px 14px;border-radius:8px;cursor:pointer;transition:all .15s;white-space:nowrap;}
+  .pill:hover{color:var(--ink);}
+  .pill.active{background:var(--gold);color:#241803;box-shadow:0 1px 2px rgba(16,24,40,.12);}
+  /* stat chip */
+  .chip{border-radius:13px;padding:12px 14px;color:#fff;display:flex;flex-direction:column;gap:1px;}
+  .chip .cv{font-size:22px;font-weight:800;line-height:1;}
+  .chip .cl{font-size:10.5px;font-weight:600;letter-spacing:.04em;opacity:.85;}
+  .tnum{font-variant-numeric:tabular-nums;}
+  .sidebar{width:340px;}
+  .sidebar::-webkit-scrollbar{width:7px;} .sidebar::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}
+  .acc-body{max-height:0;overflow:hidden;transition:max-height .35s ease;padding:0;}
+  .acc-body.open{max-height:3000px;}
+  .acc-inner{padding:14px;display:flex;flex-direction:column;gap:12px;}
+  .fld-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .fld-row label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  input[type=range]{accent-color:var(--gold);}
+  /* tab nav — clean segmented pills */
+  #tabnav{gap:4px;border-bottom:1px solid var(--border);padding-bottom:0;}
+  .tab-btn{border:none!important;border-radius:9px 9px 0 0!important;background:transparent;color:#6B7480;
+    font-weight:600;letter-spacing:.02em;position:relative;transition:color .15s;}
+  .tab-btn:hover{color:var(--ink);}
+  .tab-btn.active{background:#fff;color:var(--navy);box-shadow:0 -1px 0 var(--border),-1px 0 0 var(--border),1px 0 0 var(--border);}
+  .tab-btn.active::after{content:"";position:absolute;left:14px;right:14px;top:0;height:3px;border-radius:3px;background:var(--gold);}
+  .kpi-card{transition:transform .15s,box-shadow .15s;}
+  .kpi-card:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(16,24,40,.07);}
+  .pos{color:var(--pos);} .neg{color:var(--neg);} .warn{color:var(--warn);}
+  table.data{border-collapse:collapse;width:100%;font-size:12px;}
+  table.data th{position:sticky;top:0;background:var(--navy);color:#fff;padding:7px 8px;text-align:right;font-weight:600;z-index:2;}
+  table.data th:first-child,table.data td:first-child{text-align:left;}
+  table.data td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--border);}
+  table.data tr:nth-child(even){background:#f8fafc;}
+  table.data tr.hl{background:#fdf3d3 !important;}
+  .lvr-red{background:#fde0dc;color:#a93226;font-weight:600;}
+  .lvr-amber{background:#fdebd0;color:#b9770e;font-weight:600;}
+  .lvr-green{background:#d6efdc;color:#1e7a3e;font-weight:600;}
+  .spin{width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:s 0.7s linear infinite;display:inline-block;}
+  @keyframes s{to{transform:rotate(360deg);}}
+  .scroll-area{max-height:480px;overflow:auto;}
+  .scroll-area::-webkit-scrollbar{width:8px;height:8px;} .scroll-area::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}
+  .field-num{font-size:11px;color:var(--teal);font-weight:600;}
+  .heat td{padding:6px 4px;text-align:center;font-size:11px;border:1px solid #fff;}
+  .heat th{background:var(--navy);color:#fff;padding:5px;font-size:10px;}
+  .heat .cur{outline:3px solid var(--gold);outline-offset:-3px;}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600;border:1px solid rgba(0,0,0,.04);}
+  /* Chart containers: fixed heights so maintainAspectRatio:false sizes correctly */
+  .chart-h{position:relative;height:260px;}
+  .chart-h.tall{height:320px;}
+  .chart-h.short{height:200px;}
+</style>
+</head>
+<body>
+<div class="flex h-screen overflow-hidden">
+
+  <!-- ─────────── SIDEBAR ─────────── -->
+  <aside class="sidebar bg-white border-r overflow-y-auto sidebar flex-shrink-0" style="border-color:var(--border)">
+    <div class="p-4 text-white" style="background:var(--navy)">
+      <div class="text-lg font-extrabold">🏛 Property Analyser</div>
+      <div class="text-xs opacity-70">Institutional-grade · AU · post-2026-27 Budget</div>
+    </div>
+    <div class="p-3 flex gap-2">
+      <button id="resetBtn" class="flex-1 text-xs font-semibold py-2 rounded border" style="border-color:var(--border)">↺ Reset</button>
+      <button id="shareBtn" class="flex-1 text-xs font-semibold py-2 rounded border" style="border-color:var(--border)">🔗 Share</button>
+      <button id="pdfBtn" class="flex-1 text-xs font-semibold py-2 rounded text-white" style="background:var(--gold)">⬇ PDF</button>
+      <button id="xlsxBtn" class="flex-1 text-xs font-semibold py-2 rounded text-white" style="background:var(--teal)">⬇ XLSX</button>
+    </div>
+    <div class="px-3 pb-3 flex gap-2 items-center">
+      <select id="scenSel" class="flex-1 text-xs border rounded px-2 py-1.5" style="border-color:var(--border)">
+        <option value="">— Load scenario —</option>
+      </select>
+      <button id="scenSave" class="text-xs font-semibold px-3 py-1.5 rounded border" style="border-color:var(--border)">💾 Save</button>
+      <button id="scenDel" class="text-xs px-2 py-1.5 rounded border neg" style="border-color:var(--border)" title="Delete selected">🗑</button>
+    </div>
+    <div id="sidebar-sections"></div>
+    <div class="p-3 text-[10px] text-gray-400 leading-tight">Educational use only. Not financial/tax advice. See disclaimer.</div>
+  </aside>
+
+  <!-- ─────────── MAIN ─────────── -->
+  <main class="flex-1 overflow-y-auto">
+    <!-- KPI STRIP -->
+    <div class="sticky top-0 z-20 bg-white border-b px-4 pt-3 pb-2" style="border-color:var(--border)">
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-sm font-bold" id="prop-title">—</div>
+        <div id="calc-status" class="text-xs text-gray-400"></div>
+      </div>
+      <div id="kpi-strip" class="grid grid-cols-5 gap-2"></div>
+      <div id="health-strip" class="flex flex-wrap gap-1.5 mt-2"></div>
+    </div>
+
+    <!-- TABS -->
+    <div class="px-4 pt-3">
+      <div class="flex gap-1 flex-wrap" id="tabnav">
+        <button data-tab="overview" class="tab-btn active px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Overview</button>
+        <button data-tab="cashflow" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Cashflow</button>
+        <button data-tab="tax" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Tax &amp; CGT</button>
+        <button data-tab="coown" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Co-Ownership</button>
+        <button data-tab="scenarios" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Scenarios</button>
+        <button data-tab="portfolio" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Portfolio</button>
+        <button data-tab="risk" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Risk &amp; Structure</button>
+        <button data-tab="deep" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Deep Analytics</button>
+      </div>
+    </div>
+
+    <div class="p-4 space-y-4">
+      <!-- TAB CONTENTS -->
+      <section data-panel="overview" class="space-y-4">
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-1">30-Year Wealth Build</div><div class="text-xs text-gray-400 mb-2">Equity + cumulative cashflow over time. Hover any year for a full breakdown.</div><div class="chart-h"><canvas id="ch-wealth"></canvas></div></div>
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-1">Year 1 Income vs Outgoings</div><div class="text-xs text-gray-400 mb-2">Green = rent received; red/amber/blue = costs &amp; deductions driving negative gearing.</div><div class="chart-h"><canvas id="ch-y1bar"></canvas></div></div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-2">Equity Milestones</div><div id="milestones" class="flex items-center gap-1 overflow-x-auto py-3"></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-3">Investment Summary</div><div id="summary-grid" class="grid grid-cols-4 gap-x-6 gap-y-2 text-sm"></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">Returns &amp; Valuation Rigour</div>
+          <div class="text-xs text-gray-400 mb-3">How smart money judges a deal: separate leverage from asset performance, look at real returns, and compare to just buying the index.</div>
+          <div id="returns-grid" class="grid grid-cols-3 gap-x-6 gap-y-3 text-sm"></div>
+          <div id="bench-note" class="text-sm mt-3 pt-3 border-t" style="border-color:var(--border)"></div>
+        </div>
+      </section>
+
+      <section data-panel="cashflow" class="hidden space-y-4">
+        <div class="flex gap-3 items-center">
+          <span class="csub font-semibold">VIEW AS</span>
+          <div id="cf-view" class="pill-group">
+            <button data-v="annual" class="cf-v pill active">Annual</button>
+            <button data-v="monthly" class="cf-v pill">Monthly</button>
+            <button data-v="weekly" class="cf-v pill">Weekly</button>
+          </div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">After-Tax Cash Flow</div><div class="text-xs text-gray-400 mb-2">Bars: net cash in/out of pocket each year. Dashed line: taxable rental result. Gold: tax saved.</div><div class="chart-h"><canvas id="ch-atcf"></canvas></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">Debt Coverage (NOI-based)</div>
+          <div class="text-xs text-gray-400 mb-2">DSCR = net operating income ÷ debt service; ICR = NOI ÷ interest. Below the 1.0 line the rent doesn't cover the debt — the gap is funded from salary (normal for geared residential early on).</div>
+          <div class="chart-h"><canvas id="ch-coverage"></canvas></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-2">30-Year Cashflow Table</div>
+          <div class="scroll-area"><table class="data" id="cf-table"></table></div>
+        </div>
+      </section>
+
+      <section data-panel="tax" class="hidden space-y-4">
+        <div id="tax-regime-note" class="card text-sm" style="border-color:var(--border)"></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">2026-27 Budget — Old vs New Regime</div>
+          <div class="text-xs text-gray-400 mb-3">Impact of the negative-gearing &amp; CGT reforms on this property (applied automatically from purchase date &amp; new/established).</div>
+          <div id="regime-compare" class="grid grid-cols-3 gap-4 text-sm"></div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-3">Year 1 Tax Position</div><div id="tax-positions" class="grid grid-cols-2 gap-4"></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">Per-Year Tax Position <span class="text-xs text-gray-400 font-normal">(Investor 1 — tax with vs without the property)</span></div>
+          <div class="scroll-area"><table class="data" id="tax-year-table"></table></div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">CGT Waterfall</div><div class="text-xs text-gray-400 mb-2">From sale price down to after-tax gain. Navy = subtotals; red = deductions/tax.</div><div class="chart-h tall"><canvas id="ch-cgt"></canvas></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">CGT Worksheet <span id="cgt-regime-badge" class="text-xs"></span></div>
+          <div id="cgt-worksheet" class="text-sm mt-2"></div></div>
+        <div id="carried-loss-card" class="card hidden" style="border-color:var(--border)">
+          <div class="ctitle mb-1">Carried-Forward Loss Schedule</div>
+          <div class="text-xs text-gray-400 mb-2">Quarantined negative-gearing losses (established post-budget / SMSF / trust / company), carried forward until absorbed by property income.</div>
+          <div class="scroll-area"><table class="data" id="carried-loss-table"></table></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="flex justify-between items-center mb-2"><div class="font-bold">What-If: Sell in Year <span id="sell-yr-lbl">10</span></div></div>
+          <input type="range" min="1" max="30" value="10" id="sell-slider" class="w-full">
+          <div id="sell-result" class="grid grid-cols-5 gap-3 mt-3 text-sm"></div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-2">Depreciation Schedule</div>
+          <div class="scroll-area"><table class="data" id="depr-table"></table></div>
+        </div>
+      </section>
+
+      <section data-panel="coown" class="hidden space-y-4">
+        <div class="grid grid-cols-3 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-2">Ownership Structure</div><div class="chart-h short"><canvas id="ch-pie"></canvas></div>
+            <div id="own-badge" class="text-center mt-2"></div></div>
+          <div class="card col-span-2" style="border-color:var(--border)">
+            <div class="ctitle mb-2">🎯 Split Optimiser</div>
+            <input type="range" min="5" max="95" step="5" value="50" id="split-slider" class="w-full">
+            <div id="split-lbl" class="text-xs text-center mb-2"></div>
+            <div class="chart-h short"><canvas id="ch-split"></canvas></div>
+            <div id="split-rec" class="text-sm mt-2 text-center font-semibold"></div>
+            <button id="applySplit" class="mt-2 w-full py-2 rounded text-white text-sm font-semibold" style="background:var(--teal)">Apply Optimal Split</button>
+          </div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-2">Side-by-Side Comparison</div><table class="data" id="coown-table"></table></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-2">PAYG Withholding Variation</div><div id="payg" class="grid grid-cols-3 gap-4 text-sm"></div>
+          <a href="https://www.ato.gov.au/forms-and-instructions/payg-withholding-variation-application" target="_blank" class="text-xs underline" style="color:var(--teal)">ATO PAYG Variation form →</a></div>
+      </section>
+
+      <section data-panel="scenarios" class="hidden space-y-4">
+        <div id="scen-cards" class="grid grid-cols-4 gap-3"></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-2">Total Wealth — Scenario Comparison</div><div class="chart-h tall"><canvas id="ch-scen"></canvas></div></div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="flex justify-between items-center mb-2"><div class="font-bold">Monte Carlo — 10yr After-Tax Gain (1,000 sims)</div>
+          <button id="runMC" class="px-3 py-1 text-xs rounded text-white" style="background:var(--teal)">Run Simulation</button></div>
+          <div class="chart-h"><canvas id="ch-mc"></canvas></div><div id="mc-stats" class="grid grid-cols-3 gap-4 mt-3 text-sm"></div></div>
+      </section>
+
+      <section data-panel="portfolio" class="hidden space-y-4">
+        <div class="card" style="border-color:var(--border)">
+          <div class="text-xs text-gray-400 mb-3">Model a multi-property portfolio acquired over time. Smart money builds wealth by <b>recycling equity</b> from earlier properties into later deposits, gated by serviceability. Property 1 mirrors your main inputs.</div>
+          <div class="flex items-center gap-4 flex-wrap mb-3 text-sm">
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="pf-recycle" checked class="w-4 h-4"> Equity recycling</label>
+            <label class="flex items-center gap-1.5">Benchmark <input type="number" id="pf-bench" value="0.075" step="0.005" class="w-20 border rounded px-2 py-0.5 tnum" style="border-color:var(--border)"></label>
+            <button id="pf-add" class="px-3 py-1 text-xs rounded text-white" style="background:var(--teal)">+ Add property</button>
+            <button id="pf-run" class="px-3 py-1 text-xs rounded text-white" style="background:var(--navy)">Recalculate portfolio</button>
+          </div>
+          <div id="pf-props" class="grid grid-cols-2 gap-2"></div>
+        </div>
+        <div id="pf-kpis" class="grid grid-cols-5 gap-2"></div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-1">Portfolio Wealth Build</div><div class="text-xs text-gray-400 mb-2">Consolidated equity + banked cashflow across every property.</div><div class="chart-h"><canvas id="ch-pf-wealth"></canvas></div></div>
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-1">Debt &amp; Blended LVR</div><div class="text-xs text-gray-400 mb-2">Total debt (bars) and portfolio LVR vs the 80% recycle ceiling (line).</div><div class="chart-h"><canvas id="ch-pf-debt"></canvas></div></div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-2">Acquisition Timeline</div><div id="pf-events" class="text-sm space-y-1"></div></div>
+          <div class="card" style="border-color:var(--border)">
+            <div class="flex justify-between items-center mb-2"><div class="ctitle">Portfolio Velocity</div>
+              <button id="pf-velocity" class="px-3 py-1 text-xs rounded text-white" style="background:var(--gold)">Simulate</button></div>
+            <div class="text-xs text-gray-400 mb-2">How many properties could you acquire over the horizon on starting cash + recycled equity, gated by serviceability?</div>
+            <div id="pf-velocity-out" class="text-sm"></div></div>
+        </div>
+        <div class="card" style="border-color:var(--border)">
+          <div class="flex justify-between items-center mb-2"><div class="ctitle">Correlated Monte Carlo (portfolio)</div>
+            <button id="pf-mc" class="px-3 py-1 text-xs rounded text-white" style="background:var(--teal)">Run 300 sims</button></div>
+          <div class="text-xs text-gray-400 mb-2">All properties share the same rate &amp; growth shock each simulation (real portfolios move together), so downside isn't diversified away.</div>
+          <div class="chart-h"><canvas id="ch-pf-mc"></canvas></div>
+          <div id="pf-mc-stats" class="grid grid-cols-4 gap-4 mt-3 text-sm"></div>
+        </div>
+        <div id="pf-health" class="flex flex-wrap gap-1.5"></div>
+      </section>
+
+      <section data-panel="risk" class="hidden space-y-4">
+        <div class="card" style="border-color:var(--border)">
+          <div class="ctitle mb-1">Stress Tests — Survival Under Shocks</div>
+          <div class="text-xs text-gray-400 mb-3">Smart money checks survival, not just expected returns. Each shock re-runs the model and grades pass/fail on holding cost and equity.</div>
+          <div id="stress-cards" class="grid grid-cols-5 gap-2"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-1">Buy vs Rentvest (index)</div>
+            <div class="text-xs text-gray-400 mb-2">Buy this property vs rent your home and invest the deposit + holding costs in the benchmark.</div>
+            <div class="chart-h"><canvas id="ch-buyrent"></canvas></div>
+            <div id="buyrent-note" class="text-sm mt-2"></div>
+          </div>
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-2">Tax Structure</div>
+            <div id="structure-grid" class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm"></div>
+            <div id="structure-note" class="text-xs text-gray-400 mt-3 pt-3 border-t" style="border-color:var(--border)"></div>
+          </div>
+        </div>
+      </section>
+
+      <section data-panel="deep" class="hidden space-y-4">
+        <div class="grid grid-cols-2 gap-4" id="heatmaps"></div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-1">NPV Curve &amp; IRR</div><div class="text-xs text-gray-400 mb-2">Where the line crosses $0 is your IRR.</div><div class="chart-h"><canvas id="ch-npv"></canvas></div>
+            <div id="npv-cards" class="grid grid-cols-3 gap-2 mt-3 text-sm"></div></div>
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-2">Equity vs Cumulative Interest</div><div class="chart-h"><canvas id="ch-equity"></canvas></div>
+            <div id="leverage-note" class="text-sm mt-2"></div></div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-2">Rental Yield Progression</div><div class="chart-h"><canvas id="ch-yield"></canvas></div>
+            <div id="yield-note" class="text-sm mt-2"></div></div>
+          <div class="card" style="border-color:var(--border)">
+            <div class="ctitle mb-2">Break-Even (Cumulative ATCF)</div><div class="chart-h"><canvas id="ch-breakeven"></canvas></div>
+            <div id="be-note" class="text-sm mt-2"></div></div>
+        </div>
+        <div class="card text-xs text-gray-500 leading-relaxed" style="border-color:var(--border)">
+          <div class="font-bold text-sm mb-1" style="color:var(--navy)">Legislative References &amp; Disclaimer</div>
+          Negative Gearing s.8-1 ITAA 1997 (TR 93/32) · Div 43 Capital Works (2.5%) · Div 40 Plant &amp; Equipment (s.40-27 post-May-2017) · CGT 50% Discount s.115-A · Cost Base s.110-25/45 · Depreciation Recapture s.40-285/295 · PAYG Variation s.15-15 · Medicare Levy Act 1986 · Part IVA s.177 ITAA 1936.<br><br>
+          This model is for educational and illustrative purposes only. It does not constitute financial, taxation, investment or legal advice. Tax outcomes depend on individual circumstances. Results are estimates only. Always consult a registered tax agent (RTA), solicitor and licensed financial adviser (AFSL holder) before making investment decisions. Data current as at the 2024-25 financial year.
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+// ═══════════════════════ STATE & HELPERS ═══════════════════════
+let INPUTS={}, VALIDATION={}, RESULT=null, prevKpis={}, charts={};
+const C={navy:'#0D1B2A',teal:'#1B7F79',gold:'#C9A84C',inv1:'#117A65',inv2:'#6C3483',pos:'#1E7A3E',neg:'#C0392B',warn:'#E67E22'};
+// Global Chart.js styling for a cleaner, friendlier look
+Chart.defaults.font.family="'Inter',sans-serif";
+Chart.defaults.font.size=11;
+Chart.defaults.color='#475569';
+Chart.defaults.plugins.legend.labels.usePointStyle=true;
+Chart.defaults.plugins.legend.labels.boxWidth=8;
+Chart.defaults.plugins.legend.labels.padding=14;
+Chart.defaults.plugins.tooltip.padding=11;
+Chart.defaults.plugins.tooltip.cornerRadius=8;
+Chart.defaults.plugins.tooltip.boxPadding=5;
+Chart.defaults.plugins.tooltip.titleFont={weight:'700',size:12};
+Chart.defaults.plugins.tooltip.backgroundColor='rgba(13,27,42,.94)';
+Chart.defaults.plugins.tooltip.borderColor='rgba(201,168,76,.5)';
+Chart.defaults.plugins.tooltip.borderWidth=1;
+Chart.defaults.maintainAspectRatio=false;
+Chart.defaults.responsive=true;
+Chart.defaults.elements.bar.borderRadius=7;
+Chart.defaults.elements.bar.borderSkipped=false;
+Chart.defaults.elements.line.borderWidth=2.5;
+Chart.defaults.datasets.line.tension=.35;
+Chart.defaults.plugins.datalabels={display:false}; // opt-in per chart
+// Refined editorial palette (muted, sophisticated — echoes the reference)
+const PAL={slate:'#4A5568',steel:'#5B7A99',cream:'#D9CFA6',khaki:'#B6A867',olive:'#7E8B4F',
+  terra:'#BD5A3D',plum:'#7C4A6E',teal:'#1B7F79',gold:'#C9A84C',navy:'#0D1B2A'};
+const dl=(opts={})=>Object.assign({display:true,color:'#fff',font:{weight:'700',size:11},clamp:true},opts);
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const fmt$=v=>(v<0?'-$':'$')+Math.abs(Math.round(v)).toLocaleString();
+const fmtK=v=>{const a=Math.abs(v),s=v<0?'-':'';if(a>=1e6)return s+'$'+(a/1e6).toFixed(a>=1e7?1:2)+'M';if(a>=1e3)return s+'$'+Math.round(a/1e3)+'k';return s+'$'+Math.round(a);};
+const fmtPct=(v,d=1)=>(v*100).toFixed(d)+'%';
+const fmtRate=v=>(v*100).toFixed(2)+'%';
+const clsNum=v=>v<0?'neg':'pos';
+
+// ═══════════════════════ SIDEBAR DEFINITION ═══════════════════════
+const SECTIONS=[
+ {t:'🏠 Property Details',c:'#0D1B2A',f:[
+   ['property_address','Address','text'],['state','State','sel',['VIC','NSW','QLD','SA','WA','TAS','ACT','NT']],
+   ['property_type','Type','sel',['House','Apartment','Townhouse','Villa','Duplex','Land']],
+   ['new_or_established','Status','sel',['Established','New']],
+   ['purchase_price','Purchase Price','cur'],['year_of_purchase','Year of Purchase','int'],
+   ['purchase_month','Purchase Month','int'],
+   ['hold_period_years','Hold Period (yrs)','range'],
+   ['first_home_buyer','First Home Buyer','bool'],['foreign_purchaser','Foreign Purchaser','bool']]},
+ {t:'💰 Finance',c:'#1B7F79',f:[
+   ['deposit_pct','Deposit %','range'],['capitalise_lmi','Capitalise LMI into Loan','bool'],
+   ['loan_type','Loan Type','sel',['Interest Only','Principal & Interest']],
+   ['interest_rate','Interest Rate','pct'],['loan_term_years','Loan Term (yrs)','int'],
+   ['io_period_years','IO Period (yrs)','int'],['offset_balance','Offset Balance','cur'],
+   ['fixed_rate_years','Fixed Period (yrs)','int'],['fixed_rate','Fixed Rate','pct'],
+   ['rate_spike_year','Rate Spike Year (0=off)','int'],['rate_spike_rate','Spike Rate','pct'],
+   ['deduct_borrowing_costs','Deduct Borrowing Costs (5yr)','bool'],['other_borrowing_costs','Other Borrowing Costs','cur']]},
+ {t:'🏘 Rental & Income',c:'#117A65',f:[
+   ['weekly_rent','Weekly Rent','cur'],['occupancy_rate','Occupancy %','range'],
+   ['other_annual_income','Other Income/yr','cur'],['rent_growth_rate','Rent Growth','pct'],
+   ['reletting_weeks','Re-letting Weeks (per turnover)','int'],['letting_fee_weeks','Letting Fee (weeks rent)','int'],
+   ['avg_tenancy_years','Avg Tenancy (yrs)','int'],
+   ['weekly_rent_if_renting','Rent if Renting (rentvest)','cur']]},
+ {t:'📋 Expenses',c:'#E67E22',f:[
+   ['council_rates','Council Rates','cur'],['water_rates','Water Rates','cur'],
+   ['landlord_insurance','Landlord Insurance','cur'],['management_fee_pct','Mgmt Fee %','pct'],
+   ['repairs_maintenance','Repairs & Maint. (legacy)','cur'],
+   ['repairs','Repairs (deductible)','cur'],['capital_improvements','Capital Improvements','cur'],
+   ['capital_div40_pct','Cap. Imp. Div40 %','pct'],['body_corporate','Body Corporate','cur'],
+   ['land_tax','Land Tax (manual fallback)','cur'],['pest_control','Pest Control','cur'],
+   ['advertising','Advertising','cur'],['gardening','Gardening','cur'],
+   ['stationery_other','Stationery/Other','cur'],['other_expenses','Other','cur']]},
+ {t:'🏛 Structure & Land Tax',c:'#4A5568',f:[
+   ['ownership_structure','Ownership Structure','sel',[['individual','Individual'],['smsf','SMSF'],['trust','Trust'],['company','Company']]],
+   ['company_tax_rate','Company Tax Rate','sel',[['0.3','30% Full'],['0.25','25% Base-rate']]],
+   ['land_value','Land Value (for land tax)','cur'],['absentee_owner','Absentee/Foreign Owner','bool']]},
+ {t:'📉 Depreciation',c:'#6C3483',f:[
+   ['construction_cost','Construction Cost (Div43)','cur'],['div43_rate','Div 43 Rate','sel',[['0.025','2.5%'],['0.04','4.0%']]],
+   ['plant_equipment_value','Plant & Equip Value','cur'],['div40_life_years','Div 40 Life (yrs)','int'],
+   ['div40_method','Div 40 Method','sel',['Prime Cost','Diminishing Value']],
+   ['qs_report_available','QS Report','bool'],['second_hand_property','Second-hand (post-2017)','bool']]},
+ {t:'👥 Investors & Co-Ownership',c:'#C9A84C',f:[
+   ['inv1_name','Inv 1 Name','text'],['inv1_other_income','Inv 1 Income','cur'],
+   ['inv1_hecs_debt','Inv 1 HECS','bool'],['inv1_private_health','Inv 1 Private Health','bool'],
+   ['inv1_cgt_discount','Inv 1 CGT Disc','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
+   ['inv1_super_contribution','Inv 1 Concess. Super','cur'],
+   ['inv2_name','Inv 2 Name','text'],['inv2_other_income','Inv 2 Income','cur'],
+   ['inv2_hecs_debt','Inv 2 HECS','bool'],['inv2_private_health','Inv 2 Private Health','bool'],
+   ['inv2_cgt_discount','Inv 2 CGT Disc','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
+   ['inv2_super_contribution','Inv 2 Concess. Super','cur'],
+   ['ownership_type','Ownership','sel',['Tenants in Common','Joint Tenants']],
+   ['inv1_ownership_pct','Inv 1 Ownership %','range']]},
+ {t:'📈 Growth & Sale',c:'#1E7A3E',f:[
+   ['capital_growth_rate','Capital Growth','pct'],['inflation_rate','Inflation','pct'],
+   ['income_growth_rate','Salary Growth','pct'],
+   ['selling_agent_fee_pct','Agent Fee %','pct'],['other_selling_costs','Other Sale Costs','cur'],
+   ['target_sale_year','Target Sale Year','range'],['discount_rate_npv','NPV Discount Rate','pct']]},
+ {t:'🎯 Valuation & Returns',c:'#0D6E66',f:[
+   ['terminal_valuation_method','Terminal Value Method','sel',[['growth','Growth (price × (1+g)^n)'],['exit_yield','Exit Yield (cap rate)'],['blend','Blend']]],
+   ['exit_yield','Exit Yield / Cap Rate','pct'],['exit_yield_premium','Yield Shift (compress/expand)','pct'],
+   ['benchmark_return','Benchmark (ETF/Super)','pct'],['benchmark_dist_yield','Benchmark Dist. Yield','pct'],
+   ['market_value_at_purchase','Market Value at Purchase','cur']]},
+];
+
+function buildSidebar(){
+  const root=$('#sidebar-sections'); root.innerHTML='';
+  SECTIONS.forEach((s,i)=>{
+    const sec=document.createElement('div'); sec.className='border-b';sec.style.borderColor='var(--border)';
+    sec.innerHTML=`<button class="acc-hdr w-full text-left px-3 py-2.5 text-sm font-bold text-white flex justify-between items-center" style="background:${s.c}">
+        <span>${s.t}</span><span class="acc-ar">${i===0?'▾':'▸'}</span></button>
+      <div class="acc-body ${i===0?'open':''}"><div class="acc-inner"></div></div>`;
+    const accBody=sec.querySelector('.acc-body');
+    const inner=sec.querySelector('.acc-inner');
+    s.f.forEach(f=>inner.appendChild(field(f)));
+    sec.querySelector('.acc-hdr').onclick=()=>{
+      accBody.classList.toggle('open');
+      sec.querySelector('.acc-ar').textContent=accBody.classList.contains('open')?'▾':'▸';
+    };
+    root.appendChild(sec);
+  });
+}
+
+function field([key,label,type,opts]){
+  const v=INPUTS[key]; const val=VALIDATION[key]||{};
+  const wrap=document.createElement('div');
+  let inner='';
+  const lab=`<label class="text-xs font-medium text-gray-600">${label}</label>`;
+  if(type==='bool'){
+    wrap.className='flex items-center justify-between';
+    inner=`${lab}<input type="checkbox" data-k="${key}" ${v?'checked':''} class="w-4 h-4">`;
+  } else if(type==='sel'){
+    const o=opts.map(x=>{const[ov,ol]=Array.isArray(x)?x:[x,x];
+      const sel=(''+v===''+ov)?'selected':''; return `<option value="${ov}" ${sel}>${ol}</option>`;}).join('');
+    inner=`${lab}<select data-k="${key}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">${o}</select>`;
+  } else if(type==='range'){
+    const min=val.min??0,max=val.max??30,step=val.step??1;
+    const disp=val.type==='pct'?fmtPct(v):v;
+    inner=`<div class="fld-row">${lab}<span class="field-num" id="rg-${key}">${disp}</span></div>
+      <input type="range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${v}" class="w-full">`;
+  } else if(type==='pct'){
+    inner=`<div class="fld-row">${lab}<span class="field-num" id="pv-${key}">${fmtRate(v)}</span></div>
+      <input type="number" data-k="${key}" step="${val.step||0.0005}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+  } else if(type==='cur'){
+    inner=`<div class="fld-row">${lab}<span class="field-num" id="pv-${key}">${fmt$(v)}</span></div>
+      <input type="number" data-k="${key}" step="${val.step||100}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+  } else if(type==='int'){
+    inner=`${lab}<input type="number" data-k="${key}" step="1" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+  } else {
+    inner=`${lab}<input type="text" data-k="${key}" value="${v??''}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">`;
+  }
+  wrap.innerHTML=inner;
+  return wrap;
+}
+
+// ═══════════════════════ INPUT WIRING ═══════════════════════
+let debTimer=null;
+function onInput(e){
+  const el=e.target; const k=el.dataset.k; if(!k)return;
+  let v;
+  if(el.type==='checkbox')v=el.checked;
+  else if(el.type==='number'||el.type==='range')v=parseFloat(el.value);
+  else v=el.value;
+  if((el.type==='number'||el.type==='range')&&isNaN(v))return;
+  INPUTS[k]=v;
+  // live preview
+  if($('#rg-'+k)){const vd=(VALIDATION[k]?.type==='pct')?fmtPct(v):v; $('#rg-'+k).textContent=vd;}
+  if($('#pv-'+k)){const t=document.querySelector(`[data-k="${k}"]`); $('#pv-'+k).textContent=(t.step<1&&v<1)?fmtRate(v):fmt$(v);}
+  clearTimeout(debTimer); debTimer=setTimeout(calculate,300);
+}
+
+// ═══════════════════════ API ═══════════════════════
+async function calculate(){
+  $('#calc-status').innerHTML='<span class="spin"></span>';
+  try{
+    const r=await fetch('/api/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(INPUTS)});
+    const d=await r.json();
+    if(d.error){$('#calc-status').innerHTML='<span class="neg text-xs">⚠ '+d.error+'</span>';return;}
+    prevKpis=RESULT?RESULT.kpis:{}; RESULT=d;
+    $('#calc-status').innerHTML='<span class="text-xs text-gray-400">Updated</span>';
+    render();
+  }catch(err){$('#calc-status').innerHTML='<span class="neg text-xs">⚠ '+err+'</span>';}
+}
+
+// ═══════════════════════ RENDER ═══════════════════════
+function render(){
+  $('#prop-title').textContent=INPUTS.property_address;
+  renderKpis(); renderHealth();
+  const tab=$('.tab-btn.active').dataset.tab;
+  renderTab(tab);
+}
+
+function kpiCard(label,value,sub,cls,trend,accent){
+  const ar=trend>0?'▲':trend<0?'▼':'';
+  const arc=trend>0?'pos':trend<0?'neg':'';
+  return `<div class="kpi-card bg-white rounded-xl border p-3 relative overflow-hidden" style="border-color:var(--border)">
+    <div class="absolute left-0 top-0 bottom-0 w-[3px]" style="background:${accent||'transparent'}"></div>
+    <div class="text-[9.5px] uppercase tracking-[.09em] text-gray-400 font-bold">${label}</div>
+    <div class="text-[19px] font-extrabold tnum leading-tight mt-0.5 ${cls||''}">${value} <span class="text-[10px] ${arc}">${ar}</span></div>
+    <div class="text-[10px] text-gray-400 tnum mt-0.5">${sub||''}</div></div>`;
+}
+function renderKpis(){
+  const k=RESULT.kpis, p=prevKpis;
+  const tr=(a,b)=>(b===undefined||b===null)?0:(a>b?1:a<b?-1:0);
+  const cards=[
+    kpiCard('Purchase Price',fmt$(k.purchase_price),'Acq '+fmt$(k.total_acquisition_cost),'',0,C.navy),
+    kpiCard('Loan / LVR',fmt$(k.loan_amount),fmtPct(k.lvr,0)+' LVR',k.lvr>0.8?'warn':'',0,k.lvr>0.8?C.warn:PAL.steel),
+    kpiCard('Gross Yield',fmtPct(k.gross_yield),'on purchase','',tr(k.gross_yield,p.gross_yield),PAL.khaki),
+    kpiCard('Net Yield',fmtPct(k.net_yield),'after costs',clsNum(k.net_yield),tr(k.net_yield,p.net_yield),k.net_yield<0?C.neg:C.pos),
+    kpiCard('Combined NG Saving',fmt$(k.combined_ng_saving),'tax saved/yr','pos',tr(k.combined_ng_saving,p.combined_ng_saving),C.pos),
+    kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk','after-tax',clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
+    kpiCard('Sale Price',fmt$(k.sale_price),'Yr '+RESULT.meta.sale_year,'',tr(k.sale_price,p.sale_price),PAL.steel),
+    kpiCard('After-Tax Cap Gain',fmt$(k.after_tax_cg),'net of CGT','pos',tr(k.after_tax_cg,p.after_tax_cg),C.gold),
+    kpiCard('IRR',k.irr!=null?fmtPct(k.irr):'—','annualised','pos',tr(k.irr,p.irr),C.teal),
+    kpiCard('Total Wealth',fmt$(k.total_wealth),'equity+CF+gain','pos',tr(k.total_wealth,p.total_wealth),C.gold),
+  ];
+  $('#kpi-strip').innerHTML=cards.join('');
+}
+function renderHealth(){
+  const dots={ok:'#1e7a3e',warn:'#E67E22',error:'#C0392B',info:'#2471a3'};
+  const cols={ok:'#eef8f1',warn:'#fdf3e7',error:'#fdecea',info:'#eef4fb'};
+  const tx={ok:'#1e7a3e',warn:'#b9770e',error:'#a93226',info:'#2471a3'};
+  $('#health-strip').innerHTML=RESULT.health.map(h=>
+    `<span class="badge" style="background:${cols[h.level]};color:${tx[h.level]}">
+       <span style="width:6px;height:6px;border-radius:50%;background:${dots[h.level]};display:inline-block"></span>${h.msg}</span>`).join('');
+}
+
+// ═══════════════════════ CHART HELPER ═══════════════════════
+function chart(id,cfg){
+  if(charts[id])charts[id].destroy();
+  charts[id]=new Chart($('#'+id),cfg);
+}
+const YRS=Array.from({length:30},(_,i)=>i+1);
+
+// ═══════════════════════ TABS ═══════════════════════
+function renderTab(tab){
+  $$('[data-panel]').forEach(p=>p.classList.toggle('hidden',p.dataset.panel!==tab));
+  ({overview:tabOverview,cashflow:tabCashflow,tax:tabTax,coown:tabCoown,scenarios:tabScenarios,portfolio:tabPortfolio,risk:tabRisk,deep:tabDeep}[tab])();
+}
+
+// ─── OVERVIEW ───
+function tabOverview(){
+  const Y=RESULT.years;
+  const gradTeal=ctx=>{const g=ctx.chart.ctx.createLinearGradient(0,0,0,ctx.chart.height);g.addColorStop(0,'rgba(27,127,121,.28)');g.addColorStop(1,'rgba(27,127,121,.02)');return g;};
+  const gradGold=ctx=>{const g=ctx.chart.ctx.createLinearGradient(0,0,0,ctx.chart.height);g.addColorStop(0,'rgba(201,168,76,.30)');g.addColorStop(1,'rgba(201,168,76,.02)');return g;};
+  chart('ch-wealth',{type:'line',data:{labels:YRS,datasets:[
+    {label:'Equity',data:Y.map(y=>y.equity),fill:true,backgroundColor:gradTeal,borderColor:C.teal,pointRadius:0},
+    {label:'Cumulative After-Tax CF',data:Y.map(y=>y.cum_atcf),fill:true,backgroundColor:gradGold,borderColor:C.gold,pointRadius:0},
+    {label:'Total Wealth',data:Y.map(y=>y.equity+y.cum_atcf),borderColor:C.navy,borderWidth:3,pointRadius:0,fill:false},
+  ]},options:lineOpts()});
+
+  const y1=RESULT.years[0];
+  chart('ch-y1bar',{type:'bar',data:{labels:['Year 1'],datasets:[
+    {label:'Rental Income',data:[y1.effective_rental],backgroundColor:PAL.olive},
+    {label:'Interest',data:[-y1.interest],backgroundColor:PAL.terra},
+    {label:'Operating Expenses',data:[-y1.cash_expenses],backgroundColor:PAL.khaki},
+    {label:'Depreciation (non-cash)',data:[-y1.depreciation],backgroundColor:PAL.steel},
+  ]},options:{indexAxis:'y',
+    plugins:{legend:{position:'bottom'},
+      datalabels:dl({display:ctx=>Math.abs(ctx.dataset.data[ctx.dataIndex])>3500,formatter:v=>fmtK(v)}),
+      tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt$(c.raw)}}},
+    scales:{x:{stacked:true,grid:{display:false},ticks:{callback:v=>fmtK(v)}},y:{stacked:true,grid:{display:false}}}}});
+
+  // milestones
+  const mil=[]; mil.push(['Purchase','Yr 0']);
+  const f70=Y.find(y=>y.lvr<=0.70),f60=Y.find(y=>y.lvr<=0.60);
+  if(f70)mil.push(['LVR 70%','Yr '+f70.year]);
+  if(f60)mil.push(['LVR 60%','Yr '+f60.year]);
+  const ue=Y.find(y=>y.usable_equity>=100000);
+  if(ue)mil.push(['$100k usable equity','Yr '+ue.year]);
+  mil.push(['Sale','Yr '+RESULT.meta.sale_year]);
+  $('#milestones').innerHTML=mil.map((m,i)=>`<div class="flex items-center">
+    <div class="text-center px-3"><div class="w-3.5 h-3.5 rounded-full mx-auto mb-1.5" style="background:${C.gold};box-shadow:0 0 0 4px rgba(201,168,76,.16)"></div>
+    <div class="text-xs font-semibold">${m[0]}</div><div class="text-[10px] text-gray-400">${m[1]}</div></div>
+    ${i<mil.length-1?'<div class="h-px w-14" style="background:linear-gradient(90deg,var(--border),var(--gold),var(--border))"></div>':''}</div>`).join('');
+
+  const k=RESULT.kpis,a=RESULT.acquisition,P=RESULT.portfolio,R=RESULT.returns||{};
+  const sg=[['Purchase Price',fmt$(k.purchase_price)],['Stamp Duty',fmt$(a.stamp_duty)],['LMI',fmt$(a.lmi)],['Total Acq Cost',fmt$(k.total_acquisition_cost)],
+    ['Cash Invested',fmt$(k.cash_invested)],['Loan Amount',fmt$(k.loan_amount)],['Annual Interest Y1',fmt$(k.annual_interest_y1)],['Net Taxable Y1',fmt$(k.net_taxable_y1)],
+    ['Sale Price',fmt$(k.sale_price)],['After-Tax Cap Gain',fmt$(k.after_tax_cg)],['Total Return',fmt$(k.total_return)],['ROI',fmtPct(k.roi)],
+    ['IRR',k.irr!=null?fmtPct(k.irr):'—'],['NPV @7%',fmt$(k.npv7)],['Break-even Yr',k.breakeven_year||'>30'],['Equity CAGR',fmtPct(k.equity_cagr)]];
+  $('#summary-grid').innerHTML=sg.map(([l,v])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
+
+  // Smart-money returns & valuation rigour
+  const beats=R.beats_benchmark;
+  const wealthDelta=(R.property_terminal_wealth||0)-(R.benchmark_terminal_wealth||0);
+  const rg=[
+    ['IRR — Levered',k.irr_levered!=null?fmtPct(k.irr_levered):'—','Geared return on your cash'],
+    ['IRR — Unlevered',k.irr_unlevered!=null?fmtPct(k.irr_unlevered):'—','Asset performance, no debt'],
+    ['Leverage Contribution',k.leverage_contribution!=null?fmtPct(k.leverage_contribution):'—','Levered minus unlevered'],
+    ['IRR — Real (after infl.)',k.irr_real_levered!=null?fmtPct(k.irr_real_levered):'—','Purchasing-power return'],
+    ['Equity Multiple (MOIC)',k.equity_multiple!=null?k.equity_multiple+'×':'—','Total in / total out'],
+    ['Yield on Cost',fmtPct(k.yield_on_cost),'Net rent ÷ all-in cost'],
+    ['Income vs Capital',fmtPct(k.income_return_pct,0)+' / '+fmtPct(k.capital_return_pct,0),'Return attribution'],
+    ['Implied Exit Cap Rate',fmtPct(k.implied_exit_cap_rate),'Sanity-check on growth price'],
+    ['vs Index (ETF/Super)',(beats?'Beats by ':'Behind by ')+fmt$(Math.abs(wealthDelta)),'IRR edge '+(k.excess_vs_benchmark!=null?fmtPct(k.excess_vs_benchmark):'—')],
+  ];
+  if($('#returns-grid'))$('#returns-grid').innerHTML=rg.map(([l,v,s])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div><div class="text-[10px] text-gray-400">${s}</div></div>`).join('');
+  if($('#bench-note')){const bw=R.benchmark_terminal_wealth,pw=R.property_terminal_wealth;
+    $('#bench-note').innerHTML=`The same cash in a ${fmtPct(R.benchmark_return||0,1)} index would grow to <b>${fmt$(bw||0)}</b> <span class="text-xs text-gray-400">(after tax: distributions taxed annually, CGT on exit)</span>; this property is projected at <b class="${beats?'pos':'neg'}">${fmt$(pw||0)}</b>.`;}
+}
+function lineOpts(){return{
+  maintainAspectRatio:false,
+  plugins:{
+    legend:{position:'bottom'},
+    tooltip:{mode:'index',intersect:false,callbacks:{
+      title:items=>'Year '+items[0].label,
+      label:c=>'  '+c.dataset.label+': '+fmt$(c.raw)}}},
+  hover:{mode:'index',intersect:false},
+  scales:{
+    x:{grid:{display:false},title:{display:true,text:'Year',color:'#94a3b8',font:{size:10}},ticks:{maxTicksLimit:12,autoSkip:true}},
+    y:{grid:{color:'#eef2f7'},border:{display:false},ticks:{callback:v=>fmtK(v)}}},
+  interaction:{mode:'index',intersect:false},
+  elements:{point:{hoverRadius:5,hoverBorderWidth:2}}
+};}
+
+// ─── CASHFLOW ───
+let cfView='annual';
+function tabCashflow(){
+  const Y=RESULT.years; const div=cfView==='annual'?1:cfView==='monthly'?12:52;
+  chart('ch-atcf',{type:'bar',data:{labels:YRS,datasets:[
+    {label:'After-Tax CF',data:Y.map(y=>y.after_tax_cf/div),backgroundColor:Y.map(y=>y.after_tax_cf>=0?C.pos:C.neg)},
+    {type:'line',label:'Net Taxable Rental',data:Y.map(y=>y.net_taxable/div),borderColor:C.navy,borderDash:[5,4],pointRadius:0,tension:.2},
+    {type:'line',label:'NG Saving',data:Y.map(y=>y.ng_saving/div),borderColor:C.gold,pointRadius:0,tension:.2},
+  ]},options:lineOpts()});
+  // Debt coverage: DSCR / ICR / stressed DSCR with the 1.0 survival line.
+  chart('ch-coverage',{type:'line',data:{labels:YRS,datasets:[
+    {label:'DSCR (NOI ÷ debt service)',data:Y.map(y=>y.dscr),borderColor:C.teal,pointRadius:0,borderWidth:2.5,spanGaps:true},
+    {label:'ICR (NOI ÷ interest)',data:Y.map(y=>y.icr),borderColor:C.gold,pointRadius:0,borderWidth:2,spanGaps:true},
+    {label:'DSCR stressed (+3%)',data:Y.map(y=>y.dscr_stressed),borderColor:C.warn,borderDash:[5,3],pointRadius:0,borderWidth:1.5,spanGaps:true},
+    {label:'Coverage = 1.0',data:Y.map(()=>1),borderColor:C.neg,borderDash:[3,3],pointRadius:0,borderWidth:1},
+  ]},options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{font:{size:10}}},
+    tooltip:{mode:'index',intersect:false,callbacks:{title:i=>'Year '+i[0].label,label:c=>'  '+c.dataset.label+': '+(c.raw==null?'—':c.raw.toFixed(2)+'×')}}},
+    hover:{mode:'index',intersect:false},
+    scales:{x:{grid:{display:false},ticks:{maxTicksLimit:12}},y:{grid:{color:'#eef2f7'},ticks:{callback:v=>v.toFixed(1)+'×'}}}}});
+
+  const cols=['Year','Cal Yr','Eff. Rental','Expenses','NOI','Cap Rate','Interest','DSCR','Net Taxable','NG Saving','After-Tax CF','Prop Value','Loan Bal','Equity','LVR','Usable Eq'];
+  let h='<thead><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr></thead><tbody>';
+  Y.forEach(y=>{
+    const lc=y.lvr>0.8?'lvr-red':y.lvr>0.6?'lvr-amber':'lvr-green';
+    const dc=y.dscr==null?'':(y.dscr>=1?'pos':'');
+    h+=`<tr data-yr="${y.year}" class="cf-row"><td>${y.year}</td><td>${y.calendar_year}</td><td>${fmt$(y.effective_rental)}</td><td>${fmt$(y.cash_expenses)}</td>
+      <td>${fmt$(y.noi)}</td><td>${fmtPct(y.cap_rate)}</td><td>${fmt$(y.interest)}</td><td class="${dc}">${y.dscr==null?'—':y.dscr.toFixed(2)+'×'}</td>
+      <td class="${clsNum(y.net_taxable)}">${fmt$(y.net_taxable)}</td><td class="pos">${fmt$(y.ng_saving)}</td>
+      <td class="${clsNum(y.after_tax_cf)}">${fmt$(y.after_tax_cf)}</td><td>${fmt$(y.property_value)}</td><td>${fmt$(y.loan_balance)}</td>
+      <td>${fmt$(y.equity)}</td><td class="${lc}">${fmtPct(y.lvr,0)}</td><td>${fmt$(y.usable_equity)}</td></tr>`;
+  });
+  $('#cf-table').innerHTML=h+'</tbody>';
+  $$('.cf-row').forEach(r=>r.onclick=()=>{$$('.cf-row').forEach(x=>x.classList.remove('hl'));r.classList.add('hl');});
+}
+
+// ─── TAX ───
+function tabTax(){
+  const inv=RESULT.investors;
+  const td=RESULT.tax_detail||{};
+  // FY / regime note
+  $('#tax-regime-note').innerHTML=`Tax brackets are applied <b>year by year</b> across the projection `+
+    `(purchased ${td.fy_label_purchase||''}, sold ${td.fy_label_sale||''}). `+
+    `Bottom bracket: 16% to FY2025-26, 15% FY2026-27, 14% FY2027-28+. `+
+    `<b>2026-27 Budget:</b> negative gearing ${td.ng_grandfathered?'<span class="pos">grandfathered</span> (full deductibility retained)':'reform applies (established post-12 May 2026 → losses quarantined from FY2027-28)'}; `+
+    `CGT on sale: <b>${(RESULT.cgt_worksheet||{}).regime_label||''}</b>.`;
+
+  // Old vs new regime comparison
+  const rc=RESULT.regime_comparison;
+  if(rc){
+    const sign=v=>`<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${fmt$(v)}</span>`;
+    $('#regime-compare').innerHTML=[
+      ['Lifetime NG benefit', fmt$(rc.ng_benefit_old), fmt$(rc.ng_benefit_new), sign(rc.ng_benefit_impact)],
+      ['After-tax capital gain', fmt$(rc.after_tax_cg_old), fmt$(rc.after_tax_cg_new), sign(rc.cg_impact)],
+      ['Total impact of reforms', '', '', sign(rc.total_impact)],
+    ].map(([l,o,n,d])=>`<div class="border rounded-lg p-3" style="border-color:var(--border)">
+      <div class="text-[11px] text-gray-400 font-bold mb-1">${l}</div>
+      ${o?`<div class="text-xs text-gray-500">Old: <span class="tnum">${o}</span></div>`:''}
+      ${n?`<div class="text-xs text-gray-500">New: <span class="tnum">${n}</span></div>`:''}
+      <div class="text-lg font-extrabold tnum mt-1">${d}</div></div>`).join('');
+  } else { $('#regime-compare').innerHTML='<div class="text-sm text-gray-400 col-span-3">Comparison unavailable.</div>'; }
+
+  $('#tax-positions').innerHTML=inv.map((iv,i)=>{
+    const col=i===0?C.inv1:C.inv2;
+    return `<div class="border rounded-lg p-3" style="border-color:var(--border)">
+      <div class="ctitle mb-2" style="color:${col}">${iv.name} (${fmtPct(iv.share,0)})</div>
+      ${taxRow('Salary Income',fmt$(iv.income))}${taxRow('Rental Share',fmt$(iv.rental_share_y1))}
+      ${taxRow('Combined Income',fmt$(iv.combined_income))}${taxRow('Tax on Combined',fmt$(iv.tax_on_combined))}
+      ${taxRow('Tax on Salary Only',fmt$(iv.tax_on_salary))}${taxRow('Marginal Rate',fmtPct(iv.marginal_rate))}
+      ${iv.div293_y1>0?taxRow('Division 293',fmt$(iv.div293_y1),'neg'):''}
+      ${taxRow('NG Tax Saving',fmt$(iv.ng_saving_y1),'pos')}${taxRow('NG Saving /wk',fmt$(iv.ng_saving_weekly),'pos')}
+      ${taxRow('PAYG Variation /fortnight',fmt$(iv.payg_fortnight),'pos')}</div>`;
+  }).join('');
+
+  // Per-year tax position table (Investor 1)
+  const ts=(RESULT.tax_schedule||{}).inv1||[];
+  let th='<thead><tr><th>Yr</th><th>FY</th><th>Taxable</th><th>Tax</th><th>Medicare</th><th>MLS</th><th>HELP</th><th>Div293</th><th>Eff%</th><th>Marg%</th><th>Tax w/o</th><th>Tax w/</th><th>Benefit</th></tr></thead><tbody>';
+  ts.forEach(r=>{th+=`<tr${r.quarantined?' style="opacity:.6"':''}><td>${r.year}</td><td>${r.fy_label}</td><td>${fmt$(r.taxable_income)}</td><td>${fmt$(r.tax)}</td><td>${fmt$(r.medicare)}</td><td>${fmt$(r.surcharge)}</td><td>${fmt$(r.help)}</td><td>${fmt$(r.div293)}</td><td>${fmtPct(r.effective_rate)}</td><td>${fmtPct(r.marginal_rate)}</td><td>${fmt$(r.tax_without)}</td><td>${fmt$(r.tax_with)}</td><td class="pos">${fmt$(r.gearing_benefit)}</td></tr>`;});
+  $('#tax-year-table').innerHTML=th+'</tbody>';
+
+  const c=RESULT.cgt.combined;
+  let steps;
+  if(c.regime==='indexation_30min'){
+    steps=[['Sale Price',c.sale_price,'t'],['Selling Costs',-c.selling_costs,'n'],['Net Proceeds',c.net_proceeds,'s'],
+      ['Less Cost Base',-c.cost_base,'n'],['Less Div43',-c.div43_claimed,'n'],['Gross Capital Gain',c.gross_cg,'s'],
+      ['Pre-2027 Tax (50% disc)',-(c.pre_tax||0),'n'],['Post-2027 Tax (indexed, 30% min)',-(c.post_tax||0),'n'],
+      ['Div40 Recapture Tax',-c.recapture_tax,'n'],['After-Tax Cap Gain',c.after_tax_cg,'s']];
+  } else {
+    steps=[['Sale Price',c.sale_price,'t'],['Selling Costs',-c.selling_costs,'n'],['Net Proceeds',c.net_proceeds,'s'],
+      ['Less Cost Base',-c.cost_base,'n'],['Less Div43 (cost base)',-c.div43_claimed,'n'],['Gross Capital Gain',c.gross_cg,'s'],
+      ['Less 50% Discount',-(c.gross_cg-c.taxable_capital_gain),'n'],['Taxable Gain',c.taxable_capital_gain,'s'],
+      ['CGT Tax',-c.cgt_tax,'n'],['Div40 Recapture Tax',-c.recapture_tax,'n'],['After-Tax Cap Gain',c.after_tax_cg,'s']];
+  }
+  chart('ch-cgt',{type:'bar',data:{labels:steps.map(s=>s[0]),datasets:[{data:steps.map(s=>s[1]),
+    backgroundColor:steps.map(s=>s[2]==='s'?C.navy:s[1]<0?C.neg:C.teal)}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>fmt$(c.raw)}}},scales:{x:{ticks:{font:{size:9},maxRotation:45,minRotation:30}},y:{ticks:{callback:v=>fmtK(v)}}}}});
+
+  // CGT worksheet
+  const w=RESULT.cgt_worksheet;
+  if(w){
+    $('#cgt-regime-badge').innerHTML=`<span class="px-2 py-0.5 rounded bg-emerald-50 pos">${w.regime_label}</span>${w.min_tax_applied?' <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700">30% min tax binds</span>':''}${w.elected?` <span class="text-gray-400">(new build elects ${w.elected})</span>`:''}`;
+    $('#cgt-worksheet').innerHTML=w.lines.map(li=>taxRow(li.label,fmt$(li.amount),li.amount<0?'neg':'')).join('');
+  }
+
+  // Carried-forward loss schedule (only when any year is quarantined)
+  const cl=RESULT.carried_loss_schedule||[];
+  if(cl.some(x=>x.quarantined||x.carried_loss_balance>0)){
+    $('#carried-loss-card').classList.remove('hidden');
+    let lh='<thead><tr><th>Yr</th><th>FY year</th><th>Loss Added</th><th>Loss Absorbed</th><th>Carried Balance</th><th>Status</th></tr></thead><tbody>';
+    cl.forEach(x=>{lh+=`<tr><td>${x.year}</td><td>${x.calendar_year}</td><td>${fmt$(x.loss_added)}</td><td class="pos">${fmt$(x.loss_absorbed)}</td><td class="tnum">${fmt$(x.carried_loss_balance)}</td><td>${x.quarantined?'<span class="text-amber-700">quarantined</span>':'<span class="pos">flows</span>'}</td></tr>`;});
+    $('#carried-loss-table').innerHTML=lh+'</tbody>';
+  } else { $('#carried-loss-card').classList.add('hidden'); }
+
+  renderSellSlider();
+  const D=RESULT.depreciation; let cum=0;
+  let h='<thead><tr><th>Year</th><th>Div 43</th><th>Div 40</th><th>Total</th><th>Cumulative</th><th>Div40 WDV</th></tr></thead><tbody>';
+  D.forEach(d=>{cum+=d.total;h+=`<tr><td>${d.year}</td><td>${fmt$(d.div43)}</td><td>${fmt$(d.div40)}</td><td>${fmt$(d.total)}</td><td>${fmt$(cum)}</td><td>${fmt$(d.div40_wdv)}</td></tr>`;});
+  $('#depr-table').innerHTML=h+'</tbody>';
+}
+function taxRow(l,v,cls){return `<div class="flex justify-between text-sm py-0.5 border-b" style="border-color:var(--border)"><span class="text-gray-600">${l}</span><span class="font-semibold tnum ${cls||''}">${v}</span></div>`;}
+function renderSellSlider(){
+  const yr=parseInt($('#sell-slider').value); $('#sell-yr-lbl').textContent=yr;
+  const y=RESULT.years[yr-1];
+  // approximate CGT at that year using combined ratio scaling
+  const c=RESULT.cgt.combined, base=RESULT.meta.sale_year;
+  const sale=y.property_value;
+  $('#sell-result').innerHTML=[
+    ['Sale Price',fmt$(sale)],['Property Value',fmt$(y.property_value)],['Equity',fmt$(y.equity)],
+    ['Cum. ATCF',fmt$(y.cum_atcf)],['CGT Discount',yr>=1?'✓ 50%':'✗ None']
+  ].map(([l,v])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
+}
+
+// ─── CO-OWNERSHIP ───
+function tabCoown(){
+  const inv=RESULT.investors, m=RESULT.meta;
+  chart('ch-pie',{type:'doughnut',data:{labels:inv.map(i=>i.name),datasets:[{data:[m.inv1_share,m.inv2_share],backgroundColor:[C.inv1,C.inv2]}]},
+    options:{plugins:{legend:{position:'bottom',labels:{font:{size:11}}}}}});
+  $('#own-badge').innerHTML=`<span class="badge" style="background:#d6e4f5;color:#2471a3">${INPUTS.ownership_type}</span>
+    <div class="text-[11px] text-gray-500 mt-1">${INPUTS.ownership_type==='Joint Tenants'?'Right of survivorship; 50/50 by law':'Distinct shares; flexible % split'}</div>`;
+
+  const rows=[['Rental Share Y1',i=>fmt$(i.rental_share_y1)],['Marginal Rate',i=>fmtPct(i.marginal_rate)],
+    ['NG Tax Saving Y1',i=>fmt$(i.ng_saving_y1)],['After-Tax Weekly Cost',i=>fmt$(i.after_tax_weekly_cost)],
+    ['Cum NG Savings',i=>fmt$(i.cum_ng_saving)],['Gross Cap Gain',i=>fmt$(i.cgt.gross_cg)],
+    ['Div40 Recapture',i=>fmt$(i.cgt.div40_recapture)],['Taxable Gain',i=>fmt$(i.cgt.taxable_capital_gain)],
+    ['CGT Payable',i=>fmt$(i.cgt_payable)],['After-Tax Cap Gain',i=>fmt$(i.after_tax_cg)],
+    ['Total Return',i=>fmt$(i.total_return)],['Cash Invested',i=>fmt$(i.cash_invested)],
+    ['ROI',i=>fmtPct(i.roi)],['Annualised',i=>fmtPct(i.annualised)]];
+  let h=`<thead><tr><th>Metric</th><th style="color:${C.inv1}">${inv[0].name}</th><th style="color:${C.inv2}">${inv[1].name}</th><th>Combined</th></tr></thead><tbody>`;
+  rows.forEach(([l,fn])=>{h+=`<tr><td>${l}</td><td>${fn(inv[0])}</td><td>${fn(inv[1])}</td><td class="font-semibold">${combine(l,inv,fn)}</td></tr>`;});
+  $('#coown-table').innerHTML=h+'</tbody>';
+
+  // PAYG — reference-style stat chips
+  $('#payg').innerHTML=inv.map((iv,i)=>`<div class="chip" style="background:${i?C.inv2:C.inv1}">
+    <div class="cv tnum">${fmt$(iv.payg_fortnight)}</div><div class="cl">${iv.name.toUpperCase()} · PER FORTNIGHT</div></div>`).join('')+
+    `<div class="chip" style="background:${C.gold}"><div class="cv tnum" style="color:#241803">${fmt$((inv[0].payg_fortnight+inv[1].payg_fortnight)*26/12)}</div><div class="cl" style="color:#241803">HOUSEHOLD · PER MONTH</div></div>`;
+
+  loadOptimiser();
+}
+function combine(label,inv,fn){
+  const pctLabels=['Marginal Rate','ROI','Annualised'];
+  if(pctLabels.includes(label))return '—';
+  const a=parseFloat((''+fn(inv[0])).replace(/[^0-9.-]/g,''))*(fn(inv[0]).startsWith('-')?-1:1);
+  // simpler: sum numeric
+  const num=x=>{const m=(''+x).replace(/[$,]/g,'');return parseFloat(m)||0;};
+  return fmt$(num(fn(inv[0]))+num(fn(inv[1])));
+}
+let optCurve=null;
+async function loadOptimiser(){
+  const r=await fetch('/api/optimise_split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(INPUTS)});
+  const d=await r.json(); if(d.error)return; optCurve=d;
+  drawSplit();
+  $('#split-rec').innerHTML=`Optimal: <span style="color:${C.inv1}">${fmtPct(d.optimal_inv1_pct,0)}</span> / <span style="color:${C.inv2}">${fmtPct(d.optimal_inv2_pct,0)}</span> — saves ${fmt$(d.tax_saving_vs_50_50)} vs 50/50`;
+  $('#applySplit').onclick=()=>{INPUTS.inv1_ownership_pct=d.optimal_inv1_pct;INPUTS.ownership_type='Tenants in Common';
+    document.querySelector('[data-k="inv1_ownership_pct"]').value=d.optimal_inv1_pct; if($('#rg-inv1_ownership_pct'))$('#rg-inv1_ownership_pct').textContent=fmtPct(d.optimal_inv1_pct);
+    calculate();};
+}
+function drawSplit(){
+  if(!optCurve)return;
+  const cur=parseInt($('#split-slider').value)/100; $('#split-lbl').textContent='Inv 1: '+fmtPct(cur,0)+' / Inv 2: '+fmtPct(1-cur,0);
+  chart('ch-split',{type:'line',data:{labels:optCurve.curve.map(c=>fmtPct(c.inv1_pct,0)),datasets:[
+    {label:'Combined Tax',data:optCurve.curve.map(c=>c.combined_tax),borderColor:C.navy,tension:.3,pointRadius:optCurve.curve.map(c=>Math.abs(c.inv1_pct-optCurve.optimal_inv1_pct)<0.001?6:0),pointBackgroundColor:C.gold},
+  ]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'Tax: '+fmt$(c.raw)}}},scales:{y:{ticks:{callback:v=>fmtK(v)}}}}});
+}
+
+// ─── SCENARIOS ───
+async function tabScenarios(){
+  const r=await fetch('/api/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_inputs:INPUTS})});
+  const d=await r.json(); if(d.error)return;
+  const names={bear:'🐻 Bear',base:'📊 Base',bull:'🚀 Bull',rate_spike:'📈 Rate Spike'};
+  $('#scen-cards').innerHTML=Object.entries(d).map(([k,s])=>{
+    const a=s.assumptions,kp=s.kpis;
+    return `<div class="card" style="border-color:var(--border)">
+      <div class="ctitle mb-2">${names[k]}</div>
+      ${scRow('Cap Growth',fmtPct(a.cap_growth))}${scRow('Int Rate',fmtPct(a.interest_rate))}${scRow('Rent Growth',fmtPct(a.rent_growth))}
+      ${scRow('Sale Value',fmt$(kp.sale_price))}${scRow('IRR',kp.irr!=null?fmtPct(kp.irr):'—')}${scRow('After-Tax CG',fmt$(kp.after_tax_cg))}
+      ${scRow('Total Return',fmt$(kp.total_return))}</div>`;
+  }).join('');
+  const cols={bear:C.neg,base:C.teal,bull:C.pos,rate_spike:C.warn};
+  chart('ch-scen',{type:'line',data:{labels:YRS,datasets:Object.entries(d).map(([k,s])=>(
+    {label:names[k],data:s.wealth_curve,borderColor:cols[k],tension:.3,pointRadius:0,borderWidth:2}))},options:lineOpts()});
+  $('#runMC').onclick=runMonteCarlo;
+}
+function scRow(l,v){return `<div class="flex justify-between text-xs py-0.5"><span class="text-gray-500">${l}</span><span class="font-semibold tnum">${v}</span></div>`;}
+async function runMonteCarlo(){
+  $('#runMC').innerHTML='<span class="spin"></span>';
+  const r=await fetch('/api/montecarlo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_inputs:INPUTS,n:1000})});
+  const d=await r.json(); $('#runMC').textContent='Run Simulation'; if(d.error)return;
+  // histogram
+  const bins=30,min=d.min,max=d.max,w=(max-min)/bins||1; const counts=new Array(bins).fill(0);
+  d.samples.forEach(v=>{let b=Math.min(bins-1,Math.floor((v-min)/w));counts[b]++;});
+  const labels=counts.map((_,i)=>fmt$(min+i*w));
+  chart('ch-mc',{type:'bar',data:{labels,datasets:[{data:counts,backgroundColor:C.teal}]},
+    options:{plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:8},maxTicksLimit:10}},y:{ticks:{font:{size:9}}}}}});
+  $('#mc-stats').innerHTML=[['P10 (pessimistic)',fmt$(d.p10)],['P50 (median)',fmt$(d.p50)],['P90 (optimistic)',fmt$(d.p90)]]
+    .map(([l,v])=>`<div class="text-center"><div class="text-[11px] text-gray-400">${l}</div><div class="text-lg font-extrabold tnum">${v}</div></div>`).join('')+
+    `<div class="col-span-3 text-center text-sm mt-1">In 90% of simulations, your after-tax gain exceeds <b class="pos">${fmt$(d.p10)}</b></div>`;
+}
+
+// ─── DEEP ANALYTICS ───
+async function tabDeep(){
+  // heatmaps
+  const hm=$('#heatmaps'); hm.innerHTML='';
+  for(let t=1;t<=4;t++){
+    const div=document.createElement('div'); div.className='card'; div.style.borderColor='var(--border)';
+    div.innerHTML=`<div class="ctitle mb-2" id="hm-title-${t}">Loading…</div><div id="hm-${t}"></div>`;
+    hm.appendChild(div);
+    fetch('/api/sensitivity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_inputs:INPUTS,table_id:t})})
+      .then(r=>r.json()).then(d=>drawHeat(t,d));
+  }
+  // NPV curve
+  const cf=RESULT.portfolio.cashflows;
+  const rates=[],npvs=[]; for(let r=0;r<=0.20001;r+=0.01){rates.push(r);npvs.push(cf.reduce((s,c,i)=>s+c/Math.pow(1+r,i),0));}
+  chart('ch-npv',{type:'line',data:{labels:rates.map(r=>fmtPct(r,0)),datasets:[
+    {label:'NPV',data:npvs,borderColor:C.navy,tension:.2,pointRadius:0,fill:true,backgroundColor:'rgba(13,27,42,.08)'}]},
+    options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'NPV: '+fmt$(c.raw)}}},scales:{y:{ticks:{callback:v=>fmtK(v)}}}}});
+  const P=RESULT.portfolio;
+  $('#npv-cards').innerHTML=[['IRR',P.irr!=null?fmtPct(P.irr):'—'],['NPV @5%',fmt$(P.npv5)],['NPV @7%',fmt$(P.npv7)],['NPV @10%',fmt$(P.npv10)],['Break-even',P.breakeven_year||'>30'],['Equity CAGR',fmtPct(P.equity_cagr)]]
+    .map(([l,v])=>`<div class="text-center border rounded p-1.5" style="border-color:var(--border)"><div class="text-[10px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
+
+  const Y=RESULT.years;
+  chart('ch-equity',{type:'bar',data:{labels:YRS,datasets:[
+    {label:'Equity',data:Y.map(y=>y.equity),backgroundColor:PAL.teal},
+    {label:'Cumulative Interest',data:Y.map(y=>y.cum_interest),backgroundColor:PAL.terra}]},
+    options:{plugins:{legend:{position:'bottom',labels:{font:{size:10}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt$(c.raw)}}},scales:{x:{stacked:false,ticks:{font:{size:9}}},y:{ticks:{callback:v=>fmtK(v)}}}}});
+  const last=Y[RESULT.meta.sale_year-1];
+  $('#leverage-note').innerHTML=`For every $1 of interest paid, you built <b class="pos">$${(last.equity/(last.cum_interest||1)).toFixed(2)}</b> of equity by Yr ${last.year}.`;
+
+  chart('ch-yield',{type:'line',data:{labels:YRS,datasets:[
+    {label:'Gross Yield',data:Y.map(y=>y.gross_yield*100),borderColor:C.teal,tension:.3,pointRadius:0},
+    {label:'Net Yield',data:Y.map(y=>y.net_yield*100),borderColor:C.warn,tension:.3,pointRadius:0},
+    {label:'Yield on Cost',data:Y.map(y=>y.gross_yield*100),borderColor:C.gold,borderDash:[4,3],tension:.3,pointRadius:0,hidden:true}]},
+    options:{plugins:{legend:{position:'bottom',labels:{font:{size:10}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+c.raw.toFixed(1)+'%'}}},scales:{y:{ticks:{callback:v=>v.toFixed(1)+'%'}}}}});
+  $('#yield-note').innerHTML=`By Year 15, yield on original purchase price reaches <b>${fmtPct(Y[14].gross_yield)}</b>.`;
+
+  chart('ch-breakeven',{type:'line',data:{labels:YRS,datasets:[
+    {label:'Cumulative ATCF',data:Y.map(y=>y.cum_atcf),borderColor:C.navy,fill:true,backgroundColor:'rgba(30,122,62,.12)',tension:.3,pointRadius:0}]},
+    options:lineOpts()});
+  $('#be-note').innerHTML=RESULT.kpis.breakeven_year?`Property turns cash-flow positive in <b class="pos">Year ${RESULT.kpis.breakeven_year}</b>.`:'Does not turn cumulatively positive within 30 years (capital-growth play).';
+}
+function drawHeat(t,d){
+  if(d.error){return;}
+  $('#hm-title-'+t).textContent=d.title;
+  const flat=d.matrix.flat(); const lo=Math.min(...flat),hi=Math.max(...flat);
+  const color=v=>{const n=(v-lo)/((hi-lo)||1);
+    if(n<0.5){const x=n*2;return `rgb(${192+ (255-192)*x},${57+(255-57)*x},${43+(255-43)*x})`;}
+    const x=(n-0.5)*2;return `rgb(${255-(255-30)*x},${255-(255-122)*x},${255-(255-62)*x})`;};
+  const fmtV=t===2||t===3?(v=>(v<0?'-$':'$')+Math.abs(Math.round(v))):(v=>'$'+Math.round(v/1000)+'k');
+  const isPct=k=>k.includes('rate')||k.includes('pct')||k.includes('growth');
+  const lab=(k,v)=>isPct(k)?fmtPct(v,0):(k==='weekly_rent'?'$'+v:v);
+  let h=`<table class="heat" style="width:100%"><tr><th>${d.v1_name.replace(/_/g,' ')}\\${d.v2_name.replace(/_/g,' ')}</th>`;
+  d.v2_values.forEach(v=>h+=`<th>${lab(d.v2_name,v)}</th>`); h+='</tr>';
+  d.matrix.forEach((row,i)=>{h+=`<tr><th>${lab(d.v1_name,d.v1_values[i])}</th>`;
+    row.forEach((cell,j)=>{const cur=(''+d.v1_values[i]===''+d.v1_current||Math.abs(d.v1_values[i]-d.v1_current)<1e-6)&&(Math.abs(d.v2_values[j]-d.v2_current)<1e-6);
+      h+=`<td class="${cur?'cur':''}" style="background:${color(cell)}">${fmtV(cell)}</td>`;}); h+='</tr>';});
+  $('#hm-'+t).innerHTML=h+'</table>';
+}
+
+// ─── PORTFOLIO ───
+let PF_PROPS=null;   // array of property dicts (lazy-init from current INPUTS)
+function pfInit(){
+  if(PF_PROPS)return;
+  PF_PROPS=[{...INPUTS,label:'Property 1',acquisition_year:INPUTS.year_of_purchase,deposit_source:'cash'}];
+}
+function pfRenderProps(){
+  $('#pf-props').innerHTML=PF_PROPS.map((p,i)=>`<div class="border rounded p-2 text-xs" style="border-color:var(--border)">
+    <div class="flex justify-between items-center mb-1"><b>${p.label||('Property '+(i+1))}</b>
+      ${i>0?`<button data-rm="${i}" class="pf-rm neg text-[11px]">remove</button>`:''}</div>
+    <div class="grid grid-cols-2 gap-1">
+      <label class="flex flex-col">Price<input data-i="${i}" data-f="purchase_price" type="number" value="${p.purchase_price}" class="pf-f border rounded px-1 py-0.5 tnum" style="border-color:var(--border)"></label>
+      <label class="flex flex-col">Weekly Rent<input data-i="${i}" data-f="weekly_rent" type="number" value="${p.weekly_rent}" class="pf-f border rounded px-1 py-0.5 tnum" style="border-color:var(--border)"></label>
+      <label class="flex flex-col">Acq Year<input data-i="${i}" data-f="acquisition_year" type="number" value="${p.acquisition_year}" class="pf-f border rounded px-1 py-0.5 tnum" style="border-color:var(--border)"></label>
+      <label class="flex flex-col">Deposit Source<select data-i="${i}" data-f="deposit_source" class="pf-f border rounded px-1 py-0.5" style="border-color:var(--border)">
+        <option value="cash" ${p.deposit_source==='cash'?'selected':''}>Cash</option>
+        <option value="released_equity" ${p.deposit_source==='released_equity'?'selected':''}>Released equity</option>
+        <option value="mixed" ${p.deposit_source==='mixed'?'selected':''}>Mixed</option></select></label>
+    </div></div>`).join('');
+}
+async function pfRun(){
+  const body={properties:PF_PROPS,portfolio:{
+    recycling_enabled:$('#pf-recycle').checked,
+    benchmark_return:parseFloat($('#pf-bench').value)||0.075,
+    inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income,
+    inv1_private_health:INPUTS.inv1_private_health,inv2_private_health:INPUTS.inv2_private_health}};
+  const r=await fetch('/api/portfolio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(d.error){$('#pf-kpis').innerHTML=`<div class="neg text-sm col-span-5">⚠ ${d.error}</div>`;return;}
+  const k=d.kpis;
+  $('#pf-kpis').innerHTML=[
+    kpiCard('Properties',k.n_properties,'in portfolio','',0,C.navy),
+    kpiCard('Portfolio IRR',k.portfolio_irr_levered!=null?fmtPct(k.portfolio_irr_levered):'—','real '+(k.portfolio_real_irr!=null?fmtPct(k.portfolio_real_irr):'—'),'',0,C.teal),
+    kpiCard('Equity Multiple',k.portfolio_equity_multiple!=null?k.portfolio_equity_multiple+'×':'—','total in / out','',0,C.gold),
+    kpiCard('Final Wealth',fmt$(k.final_portfolio_wealth),'cash invested '+fmt$(k.total_cash_invested),'',0,C.pos),
+    kpiCard('Peak LVR',fmtPct(k.peak_lvr),'peak debt '+fmt$(k.peak_debt),k.peak_lvr>0.8?'neg':'',0,k.peak_lvr>0.8?C.neg:C.teal),
+  ].join('');
+  const T=d.timeline,L=T.map(r=>r.calendar_year);
+  chart('ch-pf-wealth',{type:'line',data:{labels:L,datasets:[
+    {label:'Portfolio Equity',data:T.map(r=>r.portfolio_equity),borderColor:C.teal,fill:false,pointRadius:0,borderWidth:2},
+    {label:'Cum After-Tax CF',data:T.map(r=>r.cum_after_tax_cf),borderColor:C.gold,fill:false,pointRadius:0,borderWidth:2},
+    {label:'Total Wealth',data:d.wealth_curve,borderColor:C.navy,fill:false,pointRadius:0,borderWidth:3}]},options:lineOpts()});
+  chart('ch-pf-debt',{type:'bar',data:{labels:L,datasets:[
+    {type:'bar',label:'Total Debt',data:d.debt_curve,backgroundColor:PAL.terra,yAxisID:'y',order:2},
+    {type:'line',label:'Portfolio LVR',data:T.map(r=>r.portfolio_lvr*100),borderColor:C.navy,yAxisID:'y1',pointRadius:0,borderWidth:2,order:1},
+    {type:'line',label:'80% recycle ceiling',data:L.map(()=>80),borderColor:C.neg,borderDash:[4,3],yAxisID:'y1',pointRadius:0,borderWidth:1,order:0}]},
+    options:{plugins:{legend:{position:'bottom',labels:{font:{size:10}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+(c.dataset.yAxisID==='y1'?c.raw.toFixed(1)+'%':fmt$(c.raw))}}},
+      scales:{y:{position:'left',ticks:{callback:v=>fmtK(v)}},y1:{position:'right',grid:{display:false},ticks:{callback:v=>v.toFixed(0)+'%'},max:100}}}});
+  let evHtml=d.acquisition_events.map(e=>`<div class="flex justify-between border-b py-0.5" style="border-color:var(--border)">
+    <span><b>${e.year}</b> · ${e.label}</span><span class="tnum">cash ${fmt$(e.cash_used)}${e.released_used>0?' · equity '+fmt$(e.released_used):''}</span></div>`).join('');
+  const lts=d.land_tax_by_state||{};
+  if(Object.keys(lts).length){evHtml+=`<div class="mt-2 pt-2 border-t text-xs text-gray-500" style="border-color:var(--border)">Peak land tax (aggregated): `+
+    Object.entries(lts).map(([s,v])=>`${s} ${fmt$(v)}`).join(' · ')+` — total over hold ${fmt$(k.portfolio_land_tax||0)}</div>`;}
+  $('#pf-events').innerHTML=evHtml;
+  $('#pf-health').innerHTML=(d.health||[]).map(h=>`<span class="text-[11px] px-2 py-1 rounded ${h.level==='warn'?'bg-amber-50 text-amber-700':h.level==='error'?'bg-red-50 neg':'bg-emerald-50 pos'}">${h.msg}</span>`).join('');
+}
+async function pfMonteCarlo(){
+  $('#pf-mc').innerHTML='<span class="spin"></span>';
+  const body={properties:PF_PROPS,portfolio:{recycling_enabled:$('#pf-recycle').checked,
+    benchmark_return:parseFloat($('#pf-bench').value)||0.075,
+    inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income},n:300};
+  const r=await fetch('/api/portfolio_montecarlo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json(); $('#pf-mc').textContent='Run 300 sims'; if(d.error){$('#pf-mc-stats').innerHTML='⚠ '+d.error;return;}
+  const bins=28,mn=Math.min(...d.samples),mx=Math.max(...d.samples),w=(mx-mn)/bins||1,counts=new Array(bins).fill(0);
+  d.samples.forEach(v=>{counts[Math.min(bins-1,Math.floor((v-mn)/w))]++;});
+  chart('ch-pf-mc',{type:'bar',data:{labels:counts.map((_,i)=>fmt$(mn+i*w)),datasets:[{data:counts,backgroundColor:C.teal}]},
+    options:{plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:8},maxTicksLimit:10}},y:{ticks:{font:{size:9}}}}}});
+  $('#pf-mc-stats').innerHTML=[['P10',fmt$(d.wealth.p10)],['P50',fmt$(d.wealth.p50)],['P90',fmt$(d.wealth.p90)],['Prob. Loss',fmtPct(d.prob_loss,1)]]
+    .map(([l,v])=>`<div class="text-center"><div class="text-[11px] text-gray-400">${l}</div><div class="text-lg font-extrabold tnum">${v}</div></div>`).join('');
+}
+async function pfVelocity(){
+  $('#pf-velocity').innerHTML='<span class="spin"></span>';
+  const body={portfolio:{recycling_enabled:$('#pf-recycle').checked,
+    velocity_starting_cash:Math.round(INPUTS.purchase_price*INPUTS.deposit_pct*1.3),
+    velocity_template_price:INPUTS.purchase_price,velocity_template_rent:INPUTS.weekly_rent,
+    velocity_template_deposit_pct:INPUTS.deposit_pct,velocity_template_growth:INPUTS.capital_growth_rate,
+    horizon_years:INPUTS.hold_period_years,inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income}};
+  const r=await fetch('/api/velocity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json(); $('#pf-velocity').textContent='Simulate'; if(d.error){$('#pf-velocity-out').innerHTML='⚠ '+d.error;return;}
+  $('#pf-velocity-out').innerHTML=`<div class="text-3xl font-extrabold pos">${d.max_properties} properties</div>
+    <div class="text-xs text-gray-400 mb-2">acquirable over ${d.horizon_years} years (acquisition years: ${d.acquisition_years.map(y=>y+1).join(', ')||'—'})</div>
+    <div class="text-xs">Binding constraint between buys is typically <b>${(d.binding_constraints.find(b=>b.action==='blocked')||{}).constraint||'—'}</b> — equity needs time to build before the next deposit is available.</div>`;
+}
+function tabPortfolio(){
+  pfInit(); pfRenderProps(); pfRun();
+}
+
+// ─── RISK & STRUCTURE ───
+async function tabRisk(){
+  // Stress tests
+  const sr=await fetch('/api/stress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_inputs:INPUTS})});
+  const sd=await sr.json();
+  if(!sd.error){
+    $('#stress-cards').innerHTML=Object.entries(sd).map(([k,v])=>{
+      const ok=v.pass;
+      return `<div class="border rounded-xl p-3" style="border-color:var(--border)">
+        <div class="text-[10px] uppercase tracking-wide text-gray-400 font-bold mb-1">${v.label}</div>
+        <div class="text-lg font-extrabold ${ok?'pos':'neg'}">${ok?'✓ PASS':'✗ FAIL'}</div>
+        <div class="text-[11px] text-gray-500 mt-1 tnum">Hold ${fmt$(v.criteria.weekly_holding_cost)}/wk</div>
+        <div class="text-[11px] text-gray-500 tnum">Min equity ${fmt$(v.criteria.min_equity)}</div></div>`;
+    }).join('');
+  }
+  // Buy vs rentvest
+  const br=await fetch('/api/buy_vs_rent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_inputs:INPUTS})});
+  const bd=await br.json();
+  if(!bd.error){
+    const yrs=Array.from({length:bd.buy_curve.length},(_,i)=>i+1);
+    chart('ch-buyrent',{type:'line',data:{labels:yrs,datasets:[
+      {label:'Buy (property wealth)',data:bd.buy_curve,borderColor:C.teal,fill:false,pointRadius:0,borderWidth:2.5},
+      {label:'Rentvest (index)',data:bd.rent_curve,borderColor:C.gold,fill:false,pointRadius:0,borderWidth:2.5}]},options:lineOpts()});
+    const win=bd.verdict==='Buying';
+    $('#buyrent-note').innerHTML=`<b class="${win?'pos':'neg'}">${bd.verdict}</b> wins by Year ${bd.sale_year}: `+
+      `${fmt$(bd.buy_terminal)} vs ${fmt$(bd.rent_terminal)}.`+
+      (bd.crossover_year?` Buying overtakes investing in <b>Year ${bd.crossover_year}</b>.`:' Buying never overtakes the index here.');
+  }
+  // Structure summary (from the main RESULT)
+  const td=RESULT.tax_detail||{};
+  const sg=[['Structure',(td.structure||'individual').toUpperCase()],
+    ['CGT Discount',fmtPct(td.applied_cgt_discount||0,1)],
+    ['Tax Rate (CGT)',fmtPct(td.applied_tax_rate||0,1)],
+    ['Land Tax (Yr1)',fmt$(td.land_tax_y1||0)],
+    ['Borrowing Cost Ded. (Yr1)',fmt$(td.borrowing_cost_y1||0)]];
+  $('#structure-grid').innerHTML=sg.map(([l,v])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
+  $('#structure-note').innerHTML={
+    individual:'Losses offset your personal income now; 50% CGT discount on sale.',
+    smsf:'Losses quarantined in the fund; income taxed at 15%; 33⅓% CGT discount.',
+    trust:'Losses trapped in the trust (carried forward); distributions taxed at beneficiary rates; 50% discount.',
+    company:'No CGT discount; flat company tax rate; losses carried forward.'}[td.structure||'individual'];
+}
+
+// ═══════════════════════ EVENTS ═══════════════════════
+$('#pf-props').addEventListener('input',e=>{const el=e.target;if(!el.classList.contains('pf-f'))return;
+  const i=+el.dataset.i,f=el.dataset.f;PF_PROPS[i][f]=el.type==='number'?parseFloat(el.value):el.value;});
+$('#pf-props').addEventListener('click',e=>{const b=e.target.closest('.pf-rm');if(!b)return;PF_PROPS.splice(+b.dataset.rm,1);pfRenderProps();pfRun();});
+$('#pf-add').onclick=()=>{pfInit();const n=PF_PROPS.length+1;const last=PF_PROPS[PF_PROPS.length-1];
+  PF_PROPS.push({...INPUTS,label:'Property '+n,acquisition_year:(+last.acquisition_year||INPUTS.year_of_purchase)+3,deposit_source:'released_equity'});pfRenderProps();pfRun();};
+$('#pf-run').onclick=pfRun;
+$('#pf-velocity').onclick=pfVelocity;
+$('#pf-mc').onclick=pfMonteCarlo;
+
+$('#tabnav').addEventListener('click',e=>{
+  const b=e.target.closest('.tab-btn'); if(!b)return;
+  $$('.tab-btn').forEach(x=>x.classList.remove('active')); b.classList.add('active');
+  renderTab(b.dataset.tab);
+});
+$('#sidebar-sections').addEventListener('input',onInput);
+$('#sidebar-sections').addEventListener('change',onInput);
+document.addEventListener('input',e=>{
+  if(e.target.id==='cf-view')return;
+});
+document.body.addEventListener('click',e=>{
+  if(e.target.closest('.cf-v')){const b=e.target.closest('.cf-v');$$('.cf-v').forEach(x=>x.classList.remove('active'));b.classList.add('active');cfView=b.dataset.v;tabCashflow();}
+});
+$('#sell-slider')&&($('#sell-slider').addEventListener('input',renderSellSlider));
+document.addEventListener('input',e=>{if(e.target.id==='sell-slider')renderSellSlider();if(e.target.id==='split-slider')drawSplit();});
+
+$('#resetBtn').onclick=async()=>{const r=await fetch('/api/defaults');const d=await r.json();INPUTS={...d.defaults};buildSidebar();calculate();};
+$('#shareBtn').onclick=()=>{const enc=btoa(JSON.stringify(INPUTS));const url=location.origin+location.pathname+'#'+enc;
+  navigator.clipboard.writeText(url);$('#shareBtn').textContent='✓ Copied';setTimeout(()=>$('#shareBtn').textContent='🔗 Share',1500);};
+// ─── Scenarios (save/load/delete) + XLSX export ───
+async function refreshScenarios(sel){
+  const d=await (await fetch('/api/scenarios')).json();
+  const cur=sel||$('#scenSel').value;
+  $('#scenSel').innerHTML='<option value="">— Load scenario —</option>'+
+    (d.scenarios||[]).map(s=>`<option value="${s.name}" ${s.name===cur?'selected':''}>${s.name} (${s.saved_at})</option>`).join('');
+}
+$('#scenSave').onclick=async()=>{
+  const name=prompt('Scenario name:',$('#scenSel').value||'My scenario'); if(!name)return;
+  const r=await fetch('/api/scenarios',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,inputs:INPUTS})});
+  const d=await r.json();
+  if(d.error){alert(d.error);return;}
+  $('#scenSave').textContent='✓ Saved';setTimeout(()=>$('#scenSave').textContent='💾 Save',1500);
+  refreshScenarios(d.saved);
+};
+$('#scenSel').onchange=async()=>{
+  const name=$('#scenSel').value; if(!name)return;
+  const d=await (await fetch('/api/scenarios/'+encodeURIComponent(name))).json();
+  if(d.error){alert(d.error);return;}
+  INPUTS={...INPUTS,...d.inputs}; buildSidebar(); calculate();
+};
+$('#scenDel').onclick=async()=>{
+  const name=$('#scenSel').value; if(!name)return;
+  if(!confirm('Delete scenario "'+name+'"?'))return;
+  await fetch('/api/scenarios/'+encodeURIComponent(name),{method:'DELETE'});
+  refreshScenarios('');
+};
+$('#xlsxBtn').onclick=async()=>{$('#xlsxBtn').innerHTML='<span class="spin"></span>';
+  const r=await fetch('/api/export_xlsx',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(INPUTS)});
+  const blob=await r.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='property_model.xlsx';a.click();
+  $('#xlsxBtn').textContent='⬇ XLSX';};
+
+$('#pdfBtn').onclick=async()=>{$('#pdfBtn').innerHTML='<span class="spin"></span>';
+  const r=await fetch('/api/export_pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(INPUTS)});
+  const blob=await r.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='property_report.pdf';a.click();
+  $('#pdfBtn').textContent='⬇ PDF';};
+
+// ═══════════════════════ INIT ═══════════════════════
+(async function init(){
+  const r=await fetch('/api/defaults');const d=await r.json();
+  INPUTS={...d.defaults};VALIDATION=d.validation;
+  // load from share hash
+  if(location.hash.length>1){try{INPUTS={...INPUTS,...JSON.parse(atob(location.hash.slice(1)))};}catch(e){}}
+  buildSidebar();
+  calculate();
+  refreshScenarios('');
+})();
+</script>
+</body>
+</html>
