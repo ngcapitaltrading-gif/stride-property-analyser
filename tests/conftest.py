@@ -23,5 +23,6 @@ def model_result():
 @pytest.fixture
 def client():
     app.app.config["TESTING"] = True
+    app._last_sim.clear()   # per-IP simulation throttle must not leak between tests
     with app.app.test_client() as c:
         yield c

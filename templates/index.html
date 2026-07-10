@@ -3,7 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AU Investment Property Analyser</title>
+<title>Australian Investment Property Analyser — Free After-Tax Modelling Tool</title>
+<meta name="description" content="Free Australian investment property analyser: after-tax cashflow, negative gearing, CGT under the 2026-27 Budget reforms, stress tests, Monte Carlo and a downloadable PDF report. Educational use only.">
+<meta property="og:title" content="Australian Investment Property Analyser">
+<meta property="og:description" content="Model an investment property with your own numbers and download a full PDF report. Educational tool — not financial advice.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏛</text></svg>">
+
 <!-- Vendored locally so the dashboard works offline (no CDN dependency) -->
 <script src="/static/vendor/tailwind.js"></script>
 <script src="/static/vendor/chart.umd.min.js"></script>
@@ -857,10 +862,12 @@ async function tabScenarios(){
   $('#runMC').onclick=runMonteCarlo;
 }
 function scRow(l,v){return `<div class="flex justify-between text-xs py-0.5"><span class="text-gray-500">${l}</span><span class="font-semibold tnum">${v}</span></div>`;}
+let mcBusy=false;
 async function runMonteCarlo(){
+  if(mcBusy)return; mcBusy=true;
   $('#runMC').innerHTML='<span class="spin"></span>';
   const d=await api('/api/montecarlo',{base_inputs:INPUTS,n:1000});
-  $('#runMC').textContent='Run Simulation';
+  $('#runMC').textContent='Run Simulation'; mcBusy=false;
   if(d.error){$('#mc-stats').innerHTML='<div class="neg text-sm col-span-3">⚠ '+d.error+'</div>';return;}
   // histogram
   const bins=30,min=d.min,max=d.max,w=(max-min)/bins||1; const counts=new Array(bins).fill(0);
@@ -987,13 +994,15 @@ async function pfRun(){
   $('#pf-events').innerHTML=evHtml;
   $('#pf-health').innerHTML=(d.health||[]).map(h=>`<span class="text-[11px] px-2 py-1 rounded ${h.level==='warn'?'bg-amber-50 text-amber-700':h.level==='error'?'bg-red-50 neg':'bg-emerald-50 pos'}">${h.msg}</span>`).join('');
 }
+let pfMcBusy=false;
 async function pfMonteCarlo(){
+  if(pfMcBusy)return; pfMcBusy=true;
   $('#pf-mc').innerHTML='<span class="spin"></span>';
   const body={properties:PF_PROPS,portfolio:{recycling_enabled:$('#pf-recycle').checked,
     benchmark_return:parseFloat($('#pf-bench').value)||0.075,
     inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income},n:300};
   const d=await api('/api/portfolio_montecarlo',body);
-  $('#pf-mc').textContent='Run 300 sims'; if(d.error){$('#pf-mc-stats').innerHTML='<div class="neg text-sm col-span-4">⚠ '+d.error+'</div>';return;}
+  $('#pf-mc').textContent='Run 300 sims'; pfMcBusy=false; if(d.error){$('#pf-mc-stats').innerHTML='<div class="neg text-sm col-span-4">⚠ '+d.error+'</div>';return;}
   const bins=28,mn=Math.min(...d.samples),mx=Math.max(...d.samples),w=(mx-mn)/bins||1,counts=new Array(bins).fill(0);
   d.samples.forEach(v=>{counts[Math.min(bins-1,Math.floor((v-mn)/w))]++;});
   chart('ch-pf-mc',{type:'bar',data:{labels:counts.map((_,i)=>fmt$(mn+i*w)),datasets:[{data:counts,backgroundColor:C.teal}]},
@@ -1090,30 +1099,47 @@ document.addEventListener('input',e=>{if(e.target.id==='sell-slider')renderSellS
 $('#resetBtn').onclick=async()=>{const r=await fetch('/api/defaults');const d=await r.json();INPUTS={...d.defaults};buildSidebar();calculate();};
 $('#shareBtn').onclick=()=>{const enc=btoa(JSON.stringify(INPUTS));const url=location.origin+location.pathname+'#'+enc;
   navigator.clipboard.writeText(url);$('#shareBtn').textContent='✓ Copied';setTimeout(()=>$('#shareBtn').textContent='🔗 Share',1500);};
-// ─── Scenarios (save/load/delete) + XLSX export ───
+// ─── Scenarios: private browser localStorage on the public site, disk API locally ───
+let PUBLIC_MODE=false;
+function lsScen(){try{return JSON.parse(localStorage.getItem('aupa_scenarios')||'{}');}catch(e){return {};}}
+async function scenList(){
+  if(PUBLIC_MODE){const s=lsScen();return Object.keys(s).sort().map(n=>({name:n,saved_at:(s[n]._saved||'')}));}
+  const d=await (await fetch('/api/scenarios')).json(); return d.scenarios||[];
+}
 async function refreshScenarios(sel){
-  const d=await (await fetch('/api/scenarios')).json();
+  const list=await scenList();
   const cur=sel||$('#scenSel').value;
   $('#scenSel').innerHTML='<option value="">— Load scenario —</option>'+
-    (d.scenarios||[]).map(s=>`<option value="${s.name}" ${s.name===cur?'selected':''}>${s.name} (${s.saved_at})</option>`).join('');
+    list.map(s=>`<option value="${s.name}" ${s.name===cur?'selected':''}>${s.name}${s.saved_at?' ('+s.saved_at+')':''}</option>`).join('');
 }
 $('#scenSave').onclick=async()=>{
   const name=prompt('Scenario name:',$('#scenSel').value||'My scenario'); if(!name)return;
-  const d=await api('/api/scenarios',{name,inputs:INPUTS});
+  let d;
+  if(PUBLIC_MODE){
+    const s=lsScen(); const stamp=new Date().toISOString().slice(0,16).replace('T',' ');
+    const key=name.trim().slice(0,60);
+    s[key]={...INPUTS,_saved:stamp};
+    localStorage.setItem('aupa_scenarios',JSON.stringify(s)); d={saved:key};
+  } else {
+    d=await api('/api/scenarios',{name,inputs:INPUTS});
+  }
   if(d.error){alert(d.error);return;}
   $('#scenSave').textContent='✓ Saved';setTimeout(()=>$('#scenSave').textContent='💾 Save',1500);
   refreshScenarios(d.saved);
 };
 $('#scenSel').onchange=async()=>{
   const name=$('#scenSel').value; if(!name)return;
-  const d=await (await fetch('/api/scenarios/'+encodeURIComponent(name))).json();
+  let d;
+  if(PUBLIC_MODE){const s=lsScen(); d=s[name]?{inputs:(({_saved,...rest})=>rest)(s[name])}:{error:'Scenario not found in this browser'};}
+  else d=await (await fetch('/api/scenarios/'+encodeURIComponent(name))).json();
   if(d.error){alert(d.error);return;}
   INPUTS={...INPUTS,...d.inputs}; buildSidebar(); calculate();
 };
 $('#scenDel').onclick=async()=>{
   const name=$('#scenSel').value; if(!name)return;
   if(!confirm('Delete scenario "'+name+'"?'))return;
-  await fetch('/api/scenarios/'+encodeURIComponent(name),{method:'DELETE'});
+  if(PUBLIC_MODE){const s=lsScen(); delete s[name]; localStorage.setItem('aupa_scenarios',JSON.stringify(s));}
+  else await fetch('/api/scenarios/'+encodeURIComponent(name),{method:'DELETE'});
   refreshScenarios('');
 };
 $('#xlsxBtn').onclick=async()=>{$('#xlsxBtn').innerHTML='<span class="spin"></span>';
@@ -1127,9 +1153,38 @@ $('#pdfBtn').onclick=async()=>{$('#pdfBtn').innerHTML='<span class="spin"></span
   $('#pdfBtn').textContent='⬇ PDF';};
 
 // ═══════════════════════ INIT ═══════════════════════
+async function fetchDefaultsWithWakeup(){
+  // The free-tier host sleeps when idle; the first request can take 30-60s to wake it.
+  for(let i=1;i<=4;i++){
+    try{ return await (await fetch('/api/defaults')).json(); }
+    catch(e){
+      $('#calc-status').innerHTML='<span class="text-xs text-amber-600">Waking the server (can take ~30-60s on first visit)... retry '+i+'/4</span>';
+      await new Promise(res=>setTimeout(res,i*4000));
+    }
+  }
+  $('#calc-status').innerHTML='<span class="neg text-xs">⚠ Server unreachable — refresh the page to retry.</span>';
+  throw new Error('server unreachable');
+}
+function showDisclaimer(){
+  if(!PUBLIC_MODE||localStorage.getItem('aupa_disclaimer_ok'))return;
+  const m=document.createElement('div');
+  m.id='disc-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(13,27,42,.75);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:520px;padding:28px" class="shadow-xl">
+    <div class="text-lg font-extrabold mb-2" style="color:#0D1B2A">Before you start</div>
+    <div class="text-sm text-gray-600 space-y-2">
+      <p>This is an <b>educational modelling tool</b> — it is not financial, taxation, investment or legal advice, and its projections are assumption-driven estimates, not predictions.</p>
+      <p><b>Your privacy:</b> nothing you enter is stored on the server. Calculations run per request and are discarded; saved scenarios live only in your own browser.</p>
+      <p>Always consult a registered tax agent and licensed financial adviser before making investment decisions.</p>
+    </div>
+    <button id="disc-ok" class="mt-4 w-full py-2.5 rounded-lg text-white font-semibold" style="background:var(--teal)">I understand — continue</button></div>`;
+  document.body.appendChild(m);
+  $('#disc-ok').onclick=()=>{localStorage.setItem('aupa_disclaimer_ok','1');m.remove();};
+}
 (async function init(){
-  const r=await fetch('/api/defaults');const d=await r.json();
-  INPUTS={...d.defaults};VALIDATION=d.validation;
+  const d=await fetchDefaultsWithWakeup();
+  INPUTS={...d.defaults};VALIDATION=d.validation;PUBLIC_MODE=!!d.public_mode;
+  showDisclaimer();
   // load from share hash
   if(location.hash.length>1){try{INPUTS={...INPUTS,...JSON.parse(atob(location.hash.slice(1)))};}catch(e){}}
   buildSidebar();

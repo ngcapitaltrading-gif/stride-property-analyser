@@ -1251,3 +1251,51 @@ def test_diminishing_value_uses_200pct_rate():
     dv = app.depreciation_schedule(0, 0.025, 18_000, 8, "Diminishing Value", False, True)
     assert dv[0]["div40"] == pytest.approx(4_500.0)
     assert dv[1]["div40"] == pytest.approx(3_375.0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PUBLIC LAUNCH — client PDF, public mode, simulation guardrails
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_client_pdf_report_full_content(client):
+    resp = client.post("/api/export_pdf", json={})
+    assert resp.status_code == 200 and resp.data[:5] == b"%PDF-"
+    from io import BytesIO
+    from pypdf import PdfReader
+    reader = PdfReader(BytesIO(resp.data))
+    assert len(reader.pages) >= 7
+    txt = "\n".join(p.extract_text() for p in reader.pages)
+    for section in ("Executive Summary", "Your Inputs", "Wealth Build", "30-Year Cashflow",
+                    "Tax Analysis", "CGT Worksheet", "Risk Analysis", "Stress Tests",
+                    "Monte Carlo", "Disclaimer", "Per-Year Tax Position"):
+        assert section in txt, f"PDF missing section: {section}"
+
+
+def test_public_mode_disables_server_scenarios(client, monkeypatch):
+    monkeypatch.setattr(app, "PUBLIC_MODE", True)
+    assert client.get("/api/defaults").get_json()["public_mode"] is True
+    save = client.post("/api/scenarios", json={"name": "x", "inputs": {}}).get_json()
+    assert "error" in save and "browser" in save["error"]
+    assert client.get("/api/scenarios").get_json()["scenarios"] == []
+    assert "error" in client.get("/api/scenarios/x").get_json()
+
+
+def test_local_mode_scenarios_still_work(client):
+    assert client.get("/api/defaults").get_json()["public_mode"] is False
+    saved = client.post("/api/scenarios", json={"name": "local ok", "inputs": {}}).get_json()
+    assert saved.get("saved")
+    client.delete("/api/scenarios/" + saved["saved"])
+
+
+def test_montecarlo_n_capped(client):
+    d = client.post("/api/montecarlo", json={"base_inputs": {}, "n": 99_999}).get_json()
+    assert "error" not in d
+    assert len(d["samples"]) <= 1_000
+
+
+def test_simulation_throttle(client):
+    first = client.post("/api/montecarlo", json={"base_inputs": {}, "n": 50}).get_json()
+    assert "error" not in first
+    second = client.post("/api/montecarlo", json={"base_inputs": {}, "n": 50}).get_json()
+    assert "error" in second and "try again" in second["error"]
+    app._last_sim.clear()

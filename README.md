@@ -36,11 +36,14 @@ python app.py
 3. Render gives you a public URL like `https://au-property-analyser.onrender.com`
    — share it with your testers.
 
-Notes for hosted use:
-- **Saved scenarios are shared** between everyone using the same hosted instance,
-  and the free tier's disk is wiped on redeploy/restart. Use 🔗 Share links (which
-  encode all inputs in the URL) to keep personal scenarios.
-- Free instances sleep after ~15 minutes idle; the first request wakes them.
+Notes for hosted use (`PUBLIC_MODE=1`, set automatically by `render.yaml`):
+- **Privacy:** nothing entered is stored on the server — calculations run per
+  request and are discarded. Saved scenarios live in each visitor's own browser
+  (localStorage); 🔗 Share links encode all inputs in the URL.
+- Visitors see a one-time disclaimer, can download a full multi-page PDF report
+  of their inputs and results, and heavy simulations are rate-limited per IP.
+- Free instances sleep after ~15 minutes idle; the first request wakes them
+  (~30-60s — the page shows a "waking the server" message and retries itself).
 
 ## Tests
 
