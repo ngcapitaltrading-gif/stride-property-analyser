@@ -83,8 +83,23 @@ def test_mls_applies_without_private_health():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_stamp_duty_known_values():
-    assert app.stamp_duty(750_000, "VIC")["duty"] == pytest.approx(41_250.0, abs=1.0)
+    # VIC verified against the published SRO figure for a $750k investment purchase.
+    assert app.stamp_duty(750_000, "VIC")["duty"] == pytest.approx(40_070.0, abs=1.0)
     assert app.stamp_duty(750_000, "NSW")["duty"] == pytest.approx(28_481.45, abs=1.0)
+
+
+def test_nsw_foreign_surcharge_9pct():
+    base = app.stamp_duty(750_000, "NSW")["duty"]
+    foreign = app.stamp_duty(750_000, "NSW", foreign_purchaser=True)["duty"]
+    assert foreign == pytest.approx(base + 750_000 * 0.09, abs=1.0)
+
+
+def test_monthly_payment_matches_pmt_formula():
+    # The universal amortisation formula every online mortgage calculator uses.
+    m = app.loan_schedule_monthly(600_000, 0.0625, 30, 0, "Principal and Interest")
+    r = 0.0625 / 12
+    pmt = 600_000 * r / (1 - (1 + r) ** -360)
+    assert m[0]["annual_payment"] / 12 == pytest.approx(pmt, abs=0.5)
 
 
 def test_fhb_full_exemption_under_600k():
@@ -460,20 +475,23 @@ def test_api_portfolio_defaults(client):
 #     higher marginal rate at the year-10 sale, lowering after_tax_cg). Flat-wage
 #     values were: after_tax_cg 463963.3, irr 0.0951, total_return 336135.35,
 #     roi 1.7269, npv7 59968.71. combined_ng_saving is year-1 and doesn't move.
+# (3) VIC stamp duty corrected to the published SRO schedule ($130k-$960k band =
+#     $2,870 + 6% over $130k -> $40,070 on the default $750k, verified online).
+#     Duty down $1,180 -> cash_invested 194,650 -> 193,470 and downstream KPIs.
 GOLDEN_KPIS = {
     "loan_amount": 600_000.0,
     "lvr": 0.8,
-    "cash_invested": 194_650.0,
-    "total_acquisition_cost": 794_650.0,
+    "cash_invested": 193_470.0,
+    "total_acquisition_cost": 793_470.0,
     "gross_yield": 0.0416,
     "net_yield": -0.0235,
     "combined_ng_saving": 8_001.34,
     "sale_price": 1_343_135.77,
-    "after_tax_cg": 453_250.67,
-    "irr": 0.094,
-    "total_return": 329_122.53,
-    "roi": 1.6908,
-    "npv7": 56_816.52,
+    "after_tax_cg": 454_221.22,
+    "irr": 0.0945,
+    "total_return": 330_093.08,
+    "roi": 1.7062,
+    "npv7": 57_890.05,
     "equity_cagr": 0.1827,
 }
 

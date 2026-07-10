@@ -523,18 +523,18 @@ def stamp_duty(purchase_price, state, first_home_buyer=False, foreign_purchaser=
     duty = 0.0
 
     if state == "VIC":
+        # SRO general (non-PPR) schedule: $130k-$960k = $2,870 + 6% of excess over
+        # $130k; $960k-$2m = 5.5% of total; >$2m = $110,000 + 6.5% of excess.
         if p <= 25_000:
             duty = p * 0.014
         elif p <= 130_000:
             duty = 350 + (p - 25_000) * 0.024
-        elif p <= 440_000:
-            duty = 2_870 + (p - 130_000) * 0.05
-        elif p <= 550_000:
-            duty = 18_370 + (p - 440_000) * 0.06
         elif p <= 960_000:
-            duty = p * 0.055  # general rate band collapses toward 5.5% flat
-        else:
+            duty = 2_870 + (p - 130_000) * 0.06
+        elif p <= 2_000_000:
             duty = p * 0.055
+        else:
+            duty = 110_000 + (p - 2_000_000) * 0.065
         if foreign_purchaser:
             duty += p * 0.08
     elif state == "NSW":
@@ -553,7 +553,7 @@ def stamp_duty(purchase_price, state, first_home_buyer=False, foreign_purchaser=
         else:
             duty = p * 0.07
         if foreign_purchaser:
-            duty += p * 0.08
+            duty += p * 0.09   # NSW surcharge purchaser duty, 9% from 1 Jan 2025
     elif state == "QLD":
         if p <= 5_000:
             duty = 0
