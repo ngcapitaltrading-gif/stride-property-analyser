@@ -160,7 +160,7 @@ STRESS_TESTS = {
                        "overrides": {"occupancy_rate": ("abs", 40 / 52)}},
     "rent_minus_10":  {"label": "Rent −10%",
                        "overrides": {"weekly_rent": ("mul", 0.90)}},
-    "gfc_combined":   {"label": "GFC combined (rates +3%, rent −10%, value −20%, vacancy)",
+    "gfc_combined":   {"label": "GFC combined shock",
                        "overrides": {"interest_rate": ("rel", 0.03), "weekly_rent": ("mul", 0.90),
                                      "occupancy_rate": ("abs", 0.85), "value_shock": ("abs", -0.20)}},
 }
@@ -3375,330 +3375,705 @@ def build_xlsx(inp, result):
 
 def build_pdf(inp, result):
     """
-    Client-style PDF report: executive summary, the user's inputs, wealth build &
-    returns, 30-year cashflow, tax analysis, CGT worksheet and a risk page
-    (stress tests, buy-vs-rent, Monte Carlo). Returns bytes.
+    Buyers-agent-quality PDF report: full-bleed cover, executive summary with
+    verdict callout and stat tiles, styled charts (wealth line, year-1 money
+    flow, Monte Carlo histogram), open-style tables, tax & CGT analysis and a
+    risk page. Brand identity (navy/gold) on surfaces; validated data palette
+    (blue/aqua/yellow) on chart marks with direct labels. Returns bytes.
     """
     from io import BytesIO
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import cm
     from reportlab.lib import colors
+    from reportlab.lib.enums import TA_RIGHT, TA_CENTER
     from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Table,
-                                    TableStyle, PageBreak)
+                                    TableStyle, PageBreak, HRFlowable, KeepTogether)
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics.shapes import Drawing, Line, String, Rect, PolyLine
     from reportlab.graphics.charts.lineplots import LinePlot
+    from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarChart
 
-    navy = colors.HexColor("#0D1B2A")
-    teal = colors.HexColor("#1B7F79")
-    gold = colors.HexColor("#C9A84C")
-    grey = colors.HexColor("#5B6B7B")
-    line = colors.HexColor("#D8E0E8")
-    fillc = colors.HexColor("#F4F7FA")
+    # ── identity (surfaces & text) / data (marks) palettes ──
+    NAVY = colors.HexColor("#0D1B2A")
+    NAVY_SOFT = colors.HexColor("#1B2D42")
+    GOLD = colors.HexColor("#C9A84C")
+    IVORY = colors.HexColor("#F7F5EF")
+    PAPER = colors.HexColor("#FCFCFB")
+    INK = colors.HexColor("#1F2933")
+    INK2 = colors.HexColor("#5B6B7B")
+    HAIR = colors.HexColor("#E5E1D8")
+    # validated categorical data palette (dataviz slots 1-3)
+    D_BLUE = colors.HexColor("#2a78d6")
+    D_AQUA = colors.HexColor("#1baf7a")
+    D_YELLOW = colors.HexColor("#eda100")
+    GOOD = colors.HexColor("#008300")
+    BAD = colors.HexColor("#e34948")
 
+    W, H = A4
     ss = getSampleStyleSheet()
-    st_title = ParagraphStyle("t", parent=ss["Title"], fontSize=22, leading=27, textColor=navy)
-    st_h1 = ParagraphStyle("h1", parent=ss["Heading1"], fontSize=14, leading=18,
-                           textColor=navy, spaceBefore=10, spaceAfter=4)
-    st_h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontSize=11, leading=14,
-                           textColor=teal, spaceBefore=8, spaceAfter=3)
-    st_body = ParagraphStyle("b", parent=ss["Normal"], fontSize=9, leading=12.5, spaceAfter=4)
-    st_note = ParagraphStyle("n", parent=ss["Normal"], fontSize=8, leading=11, textColor=grey)
-    st_cell = ParagraphStyle("c", parent=ss["Normal"], fontSize=7.6, leading=9.5)
-    st_cellw = ParagraphStyle("cw", parent=ss["Normal"], fontSize=7.8, leading=9.5,
-                              fontName="Helvetica-Bold", textColor=colors.white)
+
+    def PS(name, **kw):
+        return ParagraphStyle(name, parent=ss["Normal"], **kw)
+
+    st = {
+        "kicker": PS("kick", fontName="Helvetica-Bold", fontSize=8, leading=10,
+                     textColor=GOLD, spaceAfter=2),
+        "h1": PS("h1", fontName="Helvetica-Bold", fontSize=17, leading=21,
+                 textColor=NAVY, spaceAfter=1),
+        "h2": PS("h2", fontName="Helvetica-Bold", fontSize=10.5, leading=13,
+                 textColor=NAVY, spaceBefore=10, spaceAfter=3),
+        "body": PS("body", fontSize=8.6, leading=12, textColor=INK, spaceAfter=4),
+        "note": PS("note", fontSize=7.4, leading=10, textColor=INK2),
+        "tile_l": PS("tl", fontName="Helvetica-Bold", fontSize=6.4, leading=8,
+                     textColor=INK2),
+        "tile_v": PS("tv", fontName="Helvetica-Bold", fontSize=14.5, leading=17,
+                     textColor=NAVY),
+        "tile_s": PS("tsub", fontSize=6.8, leading=8.6, textColor=INK2),
+        "th": PS("th", fontName="Helvetica-Bold", fontSize=7.2, leading=9,
+                 textColor=colors.white),
+        "td": PS("td", fontSize=7.2, leading=9.2, textColor=INK),
+        "tdr": PS("tdr", fontSize=7.2, leading=9.2, textColor=INK, alignment=TA_RIGHT),
+        "tdb": PS("tdb", fontName="Helvetica-Bold", fontSize=7.2, leading=9.2,
+                  textColor=NAVY, alignment=TA_RIGHT),
+        "callout_h": PS("ch", fontName="Helvetica-Bold", fontSize=12.5, leading=16,
+                        textColor=colors.white),
+        "callout_b": PS("cb", fontSize=8.4, leading=11.5,
+                        textColor=colors.HexColor("#C9D4E0")),
+        "chip": PS("chip", fontName="Helvetica-Bold", fontSize=7.6, leading=9.5,
+                   textColor=colors.white, alignment=TA_CENTER),
+    }
 
     def money(v):
-        return f"${v:,.0f}" if v is not None else "-"
+        if v is None:
+            return "-"
+        return f"-${abs(v):,.0f}" if v < 0 else f"${v:,.0f}"
 
     def pct(v, d=1):
         return f"{v * 100:.{d}f}%" if v is not None else "-"
 
-    def tbl(header, rows, widths):
-        data = [[Paragraph(str(h), st_cellw) for h in header]]
+    def kilo(v):
+        a = abs(v)
+        s = "-" if v < 0 else ""
+        if a >= 1_000_000:
+            return f"{s}${a/1_000_000:.2f}m"
+        if a >= 1_000:
+            return f"{s}${a/1_000:.0f}k"
+        return f"{s}${a:.0f}"
+
+    def section(title, kicker):
+        return [Paragraph(kicker.upper(), st["kicker"]),
+                Paragraph(title, st["h1"]),
+                HRFlowable(width="100%", thickness=1.6, color=GOLD, spaceBefore=3,
+                           spaceAfter=9)]
+
+    def open_table(header, rows, widths, aligns=None):
+        """Premium 'open' table: navy header band, horizontal hairlines only."""
+        aligns = aligns or (["L"] + ["R"] * (len(header) - 1))
+        data = [[Paragraph(str(h), st["th"]) for h in header]]
         for r in rows:
-            data.append([Paragraph(str(c), st_cell) for c in r])
+            cells = []
+            for j, c in enumerate(r):
+                stl = st["tdr"] if aligns[j] == "R" else st["td"]
+                cells.append(Paragraph(str(c), stl))
+            data.append(cells)
         t = Table(data, colWidths=widths, repeatRows=1)
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), navy),
-            ("GRID", (0, 0), (-1, -1), 0.35, line),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, fillc]),
+        style = [
+            ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+            ("LINEBELOW", (0, 0), (-1, 0), 1.1, GOLD),
+            ("LINEBELOW", (0, 1), (-1, -2), 0.4, HAIR),
+            ("LINEBELOW", (0, -1), (-1, -1), 0.8, NAVY),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PAPER]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ]
+        t.setStyle(TableStyle(style))
+        return t
+
+    def stat_tiles(items, per_row=4, width=17.4 * cm):
+        """Grid of stat tiles: uppercase label, hero number, sub-line."""
+        rows, row = [], []
+        for label, value, sub in items:
+            cell = Table([[Paragraph(label.upper(), st["tile_l"])],
+                          [Paragraph(value, st["tile_v"])],
+                          [Paragraph(sub, st["tile_s"])]],
+                         colWidths=[width / per_row - 0.25 * cm])
+            cell.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), IVORY),
+                ("LINEABOVE", (0, 0), (-1, 0), 1.6, GOLD),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (0, 0), 5),
+                ("TOPPADDING", (0, 1), (0, -1), 1),
+                ("BOTTOMPADDING", (0, -1), (0, -1), 6),
+            ]))
+            row.append(cell)
+            if len(row) == per_row:
+                rows.append(row)
+                row = []
+        if row:
+            row += [""] * (per_row - len(row))
+            rows.append(row)
+        g = Table(rows, colWidths=[width / per_row] * per_row)
+        g.setStyle(TableStyle([
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 2.5),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        return g
+
+    def callout(headline, sub):
+        t = Table([[Paragraph(headline, st["callout_h"])],
+                   [Paragraph(sub, st["callout_b"])]], colWidths=[17.4 * cm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), NAVY),
+            ("LINEBELOW", (0, -1), (-1, -1), 2, GOLD),
+            ("LEFTPADDING", (0, 0), (-1, -1), 14),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 14),
+            ("TOPPADDING", (0, 0), (0, 0), 10),
+            ("BOTTOMPADDING", (0, -1), (0, -1), 10),
         ]))
         return t
 
+    # ── data ──
     full = {**DEFAULTS, **inp}
     k = result["kpis"]
     R = result.get("returns", {})
     td = result.get("tax_detail", {})
     years = result["years"]
     sale_year = result["meta"]["sale_year"]
-
-    # Analysis engines for the risk page (they skip the regime double-run internally).
     stress = all_stress_tests(inp)
     bvr = buy_vs_rent(inp)
     mc = monte_carlo(inp, 400)
+    prepared = time.strftime("%d %B %Y")
 
-    story = []
-    SHORT_DISCLAIMER = ("Educational tool only - not financial, taxation, investment or legal "
-                        "advice. Consult a registered tax agent and licensed adviser.")
-
-    def footer(canvas, doc):
+    # ── cover + page furniture (canvas-painted) ──
+    def paint_cover(canvas, doc):
         canvas.saveState()
-        canvas.setFont("Helvetica", 6.8)
-        canvas.setFillColor(grey)
-        canvas.drawString(1.6 * cm, 1.0 * cm, SHORT_DISCLAIMER)
-        canvas.drawRightString(A4[0] - 1.6 * cm, 1.0 * cm, f"Page {doc.page}")
-        canvas.setStrokeColor(line)
-        canvas.line(1.6 * cm, 1.3 * cm, A4[0] - 1.6 * cm, 1.3 * cm)
+        canvas.setFillColor(NAVY)
+        canvas.rect(0, 0, W, H, stroke=0, fill=1)
+        canvas.setFillColor(NAVY_SOFT)
+        canvas.rect(0, 0, W, 8.4 * cm, stroke=0, fill=1)
+        canvas.setStrokeColor(GOLD)
+        canvas.setLineWidth(2)
+        canvas.line(2.2 * cm, H - 4.6 * cm, 6.2 * cm, H - 4.6 * cm)
+        canvas.setFillColor(GOLD)
+        canvas.setFont("Helvetica-Bold", 10)
+        canvas.drawString(2.2 * cm, H - 4.2 * cm, "I N V E S T M E N T   P R O P E R T Y   A N A L Y S I S")
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 26)
+        addr = full["property_address"]
+        line1, line2 = (addr, "") if len(addr) <= 34 else (addr[:addr.rfind(",", 0, 40)],
+                                                           addr[addr.rfind(",", 0, 40) + 1:].strip())
+        canvas.drawString(2.2 * cm, H - 6.1 * cm, line1)
+        if line2:
+            canvas.drawString(2.2 * cm, H - 7.1 * cm, line2)
+        canvas.setFont("Helvetica", 10.5)
+        canvas.setFillColor(colors.HexColor("#AFBCCB"))
+        y0 = H - (8.2 if line2 else 7.3) * cm
+        canvas.drawString(2.2 * cm, y0, f"Prepared for {full['inv1_name']} & {full['inv2_name']}")
+        canvas.drawString(2.2 * cm, y0 - 0.55 * cm, f"{prepared}  ·  {sale_year}-year analysis  ·  "
+                          f"Tax law as legislated incl. 2026-27 Budget measures")
+        # decorative wealth curve across the empty middle (subtle, on-brand)
+        n = len(years)
+        x0d, x1d = 2.2 * cm, W - 2.2 * cm
+        tw_series = [y_["equity"] + y_["cum_atcf"] for y_ in years]
+        vlo = min(min(tw_series), 0)
+        vhi = max(tw_series) or 1
+        pts = []
+        for i, v in enumerate(tw_series):
+            px = x0d + (x1d - x0d) * i / (n - 1)
+            py = 9.6 * cm + (v - vlo) / (vhi - vlo) * 7.0 * cm
+            pts.append((px, py))
+        canvas.setStrokeColor(colors.HexColor("#233650"))
+        canvas.setLineWidth(0.7)
+        canvas.setDash(1, 3)
+        for frac in (0.0, 0.33, 0.66, 1.0):
+            yy = 9.6 * cm + 7.0 * cm * frac
+            canvas.line(x0d, yy, x1d, yy)
+        canvas.setDash()
+        canvas.setStrokeColor(GOLD)
+        canvas.setLineWidth(1.8)
+        canvas.lines([(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])
+                      for i in range(len(pts) - 1)])
+        canvas.setFillColor(GOLD)
+        canvas.circle(pts[-1][0], pts[-1][1], 2.6, stroke=0, fill=1)
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#8FA1B3"))
+        canvas.drawString(x0d, 9.0 * cm, "projected total wealth, years 1-30")
+        canvas.setFont("Helvetica-Bold", 8)
+        canvas.setFillColor(GOLD)
+        canvas.drawRightString(x1d - 0.3 * cm, pts[-1][1] - 0.12 * cm, "")
+        # hero stat strip
+        heroes = [
+            ("AFTER-TAX IRR", pct(k.get("irr_levered")), "levered, on your cash"),
+            ("WEEKLY POSITION", f"{money(k['weekly_holding_cost'])}/wk", "year-1 after tax"),
+            (f"WEALTH AT YEAR {sale_year}", kilo(R.get("property_terminal_wealth", 0)),
+             "equity + cashflow + gain"),
+        ]
+        x = 2.2 * cm
+        for label, value, sub in heroes:
+            canvas.setFillColor(GOLD)
+            canvas.setFont("Helvetica-Bold", 7.5)
+            canvas.drawString(x, 6.6 * cm, label)
+            canvas.setFillColor(colors.white)
+            canvas.setFont("Helvetica-Bold", 21)
+            canvas.drawString(x, 5.75 * cm, value)
+            canvas.setFillColor(colors.HexColor("#8FA1B3"))
+            canvas.setFont("Helvetica", 7.5)
+            canvas.drawString(x, 5.25 * cm, sub)
+            x += 5.65 * cm
+        canvas.setStrokeColor(colors.HexColor("#33465C"))
+        canvas.setLineWidth(0.6)
+        canvas.line(2.2 * cm, 4.4 * cm, W - 2.2 * cm, 4.4 * cm)
+        canvas.setFillColor(colors.HexColor("#8FA1B3"))
+        canvas.setFont("Helvetica", 7)
+        canvas.drawString(2.2 * cm, 3.9 * cm,
+                          "Educational modelling report - not financial, taxation, investment or legal advice.")
+        canvas.drawString(2.2 * cm, 3.5 * cm,
+                          "Generated from the inputs listed inside; projections are assumption-driven estimates.")
         canvas.restoreState()
 
-    # -- Page 1: cover / executive summary --
-    story.append(Paragraph("Investment Property Analysis", st_title))
-    story.append(Paragraph(full["property_address"], st_h2))
-    story.append(Paragraph(
-        time.strftime("Prepared %d %B %Y") +
-        f" &nbsp;|&nbsp; {full['inv1_name']} &amp; {full['inv2_name']}"
-        f" &nbsp;|&nbsp; Tax law as legislated incl. 2026-27 Budget property measures",
-        st_note))
-    story.append(Spacer(1, 0.35 * cm))
+    def paint_page(canvas, doc):
+        canvas.saveState()
+        # top brand band
+        canvas.setFillColor(NAVY)
+        canvas.rect(0, H - 1.05 * cm, W, 1.05 * cm, stroke=0, fill=1)
+        canvas.setFillColor(GOLD)
+        canvas.setFont("Helvetica-Bold", 7)
+        canvas.drawString(1.8 * cm, H - 0.68 * cm, "INVESTMENT PROPERTY ANALYSIS")
+        canvas.setFillColor(colors.HexColor("#AFBCCB"))
+        canvas.setFont("Helvetica", 7)
+        canvas.drawRightString(W - 1.8 * cm, H - 0.68 * cm,
+                               f"{full['property_address']}  ·  {prepared}")
+        # footer
+        canvas.setStrokeColor(GOLD)
+        canvas.setLineWidth(0.8)
+        canvas.line(1.8 * cm, 1.35 * cm, W - 1.8 * cm, 1.35 * cm)
+        canvas.setFillColor(INK2)
+        canvas.setFont("Helvetica", 6.6)
+        canvas.drawString(1.8 * cm, 0.95 * cm,
+                          "Educational tool only - not financial, taxation, investment or legal advice.")
+        canvas.setFont("Helvetica-Bold", 7)
+        canvas.setFillColor(NAVY)
+        canvas.drawRightString(W - 1.8 * cm, 0.95 * cm, f"{doc.page:02d}")
+        canvas.restoreState()
 
-    verdict = "beats" if R.get("beats_benchmark") else "trails"
-    kpi_rows = [
-        ["Purchase Price", money(k["purchase_price"]), "Loan / LVR",
-         f"{money(k['loan_amount'])} / {pct(k['lvr'], 0)}"],
-        ["Cash Invested", money(k["cash_invested"]), "Weekly Holding Cost",
-         f"{money(k['weekly_holding_cost'])}/wk"],
-        ["Gross / Net Yield", f"{pct(k['gross_yield'])} / {pct(k['net_yield'])}",
-         "NG Saving (Yr 1)", money(k["combined_ng_saving"]) + "/yr"],
-        ["IRR - Levered", pct(k.get("irr_levered")), "IRR - Unlevered", pct(k.get("irr_unlevered"))],
-        ["Equity Multiple", f"{k.get('equity_multiple', '-')}x", "IRR - Real", pct(k.get("irr_real_levered"))],
-        [f"Sale Price (Yr {sale_year})", money(k["sale_price"]),
-         "After-Tax Capital Gain", money(k["after_tax_cg"])],
-        ["Total Return", money(k["total_return"]),
-         "vs Index (after tax)", f"{verdict} benchmark"],
-    ]
-    t = Table(kpi_rows, colWidths=[4.3 * cm, 4.4 * cm, 4.3 * cm, 4.4 * cm])
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (0, -1), fillc), ("BACKGROUND", (2, 0), (2, -1), fillc),
-        ("TEXTCOLOR", (0, 0), (0, -1), navy), ("TEXTCOLOR", (2, 0), (2, -1), navy),
-        ("FONTNAME", (1, 0), (1, -1), "Helvetica-Bold"),
-        ("FONTNAME", (3, 0), (3, -1), "Helvetica-Bold"),
-        ("GRID", (0, 0), (-1, -1), 0.4, line),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.6),
-        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-    ]))
-    story.append(Paragraph("Executive Summary", st_h1))
-    story.append(t)
+    story = [Spacer(1, 1), PageBreak()]   # page 1 is fully canvas-painted
+
+    # ── page 2: executive summary ──
+    story += section("Executive Summary", "The verdict, on one page")
+    if R.get("beats_benchmark"):
+        margin = (R.get("property_terminal_wealth", 0) or 0) - (R.get("benchmark_terminal_wealth", 0) or 0)
+        story.append(callout(
+            f"This property is projected to BEAT the after-tax index alternative by {money(margin)}.",
+            f"Terminal wealth {money(R.get('property_terminal_wealth'))} vs {money(R.get('benchmark_terminal_wealth'))} "
+            f"if the same cash compounded in a {pct(R.get('benchmark_return'))} benchmark, both after tax, "
+            f"over {sale_year} years."))
+    else:
+        margin = (R.get("benchmark_terminal_wealth", 0) or 0) - (R.get("property_terminal_wealth", 0) or 0)
+        story.append(callout(
+            f"On these assumptions the after-tax index alternative finishes {money(margin)} AHEAD.",
+            f"Property terminal wealth {money(R.get('property_terminal_wealth'))} vs benchmark "
+            f"{money(R.get('benchmark_terminal_wealth'))} over {sale_year} years - test the sensitivity "
+            f"of the growth assumption before proceeding."))
     story.append(Spacer(1, 0.3 * cm))
-    story.append(Paragraph("Health Checks", st_h2))
-    level_col = {"ok": "#1E7A3E", "info": "#5B6B7B", "warn": "#C9A84C", "error": "#C0392B"}
+    story.append(stat_tiles([
+        ("Purchase price", money(k["purchase_price"]), f"{full['state']} · {full['new_or_established']}"),
+        ("Cash invested", money(k["cash_invested"]), f"deposit + costs at {pct(k['lvr'], 0)} LVR"),
+        ("Weekly position", f"{money(k['weekly_holding_cost'])}/wk", "year-1, after tax"),
+        ("NG tax saving", money(k["combined_ng_saving"]) + "/yr", "year 1, both investors"),
+        ("IRR - levered", pct(k.get("irr_levered")), f"unlevered {pct(k.get('irr_unlevered'))}"),
+        ("Equity multiple", f"{(k.get('equity_multiple') or 0):.2f}x", f"real IRR {pct(k.get('irr_real_levered'))}"),
+        (f"Sale price · yr {sale_year}", money(k["sale_price"]), f"gross yield {pct(k['gross_yield'])}"),
+        ("After-tax gain", money(k["after_tax_cg"]), f"total return {money(k['total_return'])}"),
+    ]))
+    story.append(Spacer(1, 0.25 * cm))
+    story.append(Paragraph("Health checks", st["h2"]))
+    lvl_col = {"ok": "#008300", "info": "#5B6B7B", "warn": "#B07C1F", "error": "#e34948"}
+    lvl_word = {"ok": "PASS", "info": "NOTE", "warn": "WATCH", "error": "RISK"}
     for h in result.get("health", []):
         story.append(Paragraph(
-            f'<font color="{level_col.get(h["level"], "#5B6B7B")}">&#9632;</font> {h["msg"]}',
-            st_body))
+            f'<font color="{lvl_col.get(h["level"], "#5B6B7B")}"><b>{lvl_word.get(h["level"], "NOTE")}</b></font>'
+            f'&nbsp;&nbsp;{h["msg"]}', st["body"]))
+    story.append(Spacer(1, 0.2 * cm))
+    story.append(Paragraph("Year one, dollar by dollar", st["h2"]))
+    y1 = years[0]
+    flows = [("Rental income", y1["effective_rental"]),
+             ("Operating expenses", -y1["cash_expenses"]),
+             ("Loan interest", -y1["interest"]),
+             ("Tax saving (negative gearing)", y1["ng_saving"]),
+             ("Net after-tax position", y1["after_tax_cf"])]
+    bar = Drawing(492, 122)
+    bar.add(Rect(0, 0, 492, 122, strokeColor=None, fillColor=PAPER))
+    hb = HorizontalBarChart()
+    hb.x, hb.y, hb.width, hb.height = 150, 12, 320, 100
+    hb.data = [[v for _, v in flows]]
+    hb.categoryAxis.categoryNames = [n for n, _ in flows]
+    hb.categoryAxis.labels.fontName = "Helvetica"
+    hb.categoryAxis.labels.fontSize = 7
+    hb.categoryAxis.labels.fillColor = INK
+    hb.categoryAxis.labels.dx = -6
+    hb.categoryAxis.labelAxisMode = "low"
+    hb.categoryAxis.strokeColor = HAIR
+    hb.valueAxis.labels.fontName = "Helvetica"
+    hb.valueAxis.labels.fontSize = 6.4
+    hb.valueAxis.labels.fillColor = INK2
+    hb.valueAxis.strokeColor = colors.transparent
+    hb.valueAxis.visibleGrid = True
+    hb.valueAxis.gridStrokeColor = HAIR
+    hb.valueAxis.gridStrokeWidth = 0.5
+    hb.valueAxis.labelTextFormat = lambda v: kilo(v)
+    hb.bars[0].strokeColor = colors.white
+    hb.bars[0].strokeWidth = 1
+    for i, (_, v) in enumerate(flows):
+        hb.bars[(0, i)].fillColor = D_AQUA if v >= 0 else D_BLUE
+    hb.barWidth = 10
+    bar.add(hb)
+    story.append(bar)
+    story.append(Paragraph(
+        f'<font color="#128a60"><b>&#9632; money in</b></font>&nbsp;&nbsp;'
+        f'<font color="#2a78d6"><b>&#9632; money out</b></font> - net after-tax position '
+        f'<b>{money(y1["after_tax_cf"])}</b> ({money(y1["after_tax_cf"] / 52)}/week).', st["note"]))
     story.append(PageBreak())
 
-    # -- Page 2: the user's inputs --
-    story.append(Paragraph("Your Inputs", st_h1))
-    story.append(Paragraph("Every figure in this report derives from these assumptions.", st_note))
-    groups = [
-        ("Property", ["property_address", "state", "property_type", "new_or_established",
-                      "purchase_price", "year_of_purchase", "purchase_month", "hold_period_years"]),
-        ("Finance", ["deposit_pct", "capitalise_lmi", "loan_type", "interest_rate",
-                     "loan_term_years", "io_period_years", "offset_balance", "fixed_rate_years",
-                     "fixed_rate", "deduct_borrowing_costs"]),
-        ("Rental", ["weekly_rent", "occupancy_rate", "rent_growth_rate", "reletting_weeks",
-                    "letting_fee_weeks", "avg_tenancy_years"]),
-        ("Expenses", ["council_rates", "water_rates", "landlord_insurance", "management_fee_pct",
-                      "repairs_maintenance", "repairs", "capital_improvements", "body_corporate",
-                      "land_tax", "pest_control", "advertising", "gardening"]),
-        ("Structure &amp; Land Tax", ["ownership_structure", "company_tax_rate", "land_value",
-                                      "absentee_owner"]),
-        ("Investors", ["inv1_name", "inv1_other_income", "inv1_super_contribution", "inv2_name",
-                       "inv2_other_income", "inv2_super_contribution", "ownership_type",
-                       "inv1_ownership_pct"]),
-        ("Growth &amp; Sale", ["capital_growth_rate", "inflation_rate", "income_growth_rate",
-                               "selling_agent_fee_pct", "other_selling_costs", "target_sale_year",
-                               "terminal_valuation_method", "exit_yield", "benchmark_return"]),
-    ]
-    for gname, keys in groups:
-        rows = []
-        for key in keys:
-            v = full.get(key)
-            if isinstance(v, bool):
-                v = "Yes" if v else "No"
-            elif isinstance(v, float) and 0 < abs(v) < 1:
-                v = pct(v, 2)
-            elif isinstance(v, (int, float)) and abs(v) >= 100:
-                v = money(v)
-            rows.append([key.replace("_", " "), v])
-        half = (len(rows) + 1) // 2
-        merged = []
-        for i in range(half):
-            right = rows[half + i] if half + i < len(rows) else ["", ""]
-            merged.append(rows[i] + right)
-        story.append(Paragraph(gname, st_h2))
-        story.append(tbl(["Input", "Value", "Input", "Value"], merged,
-                         [4.6 * cm, 4.1 * cm, 4.6 * cm, 4.1 * cm]))
-    story.append(PageBreak())
-
-    # -- Page 3: wealth build chart + returns rigour --
-    story.append(Paragraph("Wealth Build &amp; Returns", st_h1))
-    d = Drawing(470, 190)
+    # ── page 3: wealth build ──
+    story += section("Wealth Build over 30 Years", "Where the money ends up")
+    d = Drawing(492, 218)
+    d.add(Rect(0, 0, 492, 218, strokeColor=None, fillColor=PAPER))
     lp = LinePlot()
-    lp.x, lp.y, lp.width, lp.height = 45, 25, 405, 150
+    lp.x, lp.y, lp.width, lp.height = 52, 30, 415, 168
     xs = list(range(1, 31))
-    lp.data = [
-        list(zip(xs, [y["equity"] for y in years])),
-        list(zip(xs, [y["cum_atcf"] for y in years])),
-        list(zip(xs, [y["equity"] + y["cum_atcf"] for y in years])),
-    ]
-    lp.lines[0].strokeColor = teal
-    lp.lines[1].strokeColor = gold
-    lp.lines[2].strokeColor = navy
-    lp.lines[2].strokeWidth = 2
+    eq = [y["equity"] for y in years]
+    cf = [y["cum_atcf"] for y in years]
+    tw = [y["equity"] + y["cum_atcf"] for y in years]
+    lp.data = [list(zip(xs, tw)), list(zip(xs, eq)), list(zip(xs, cf))]
+    lp.lines[0].strokeColor = D_BLUE
+    lp.lines[0].strokeWidth = 2.4
+    lp.lines[1].strokeColor = D_AQUA
+    lp.lines[1].strokeWidth = 1.6
+    lp.lines[2].strokeColor = D_YELLOW
+    lp.lines[2].strokeWidth = 1.6
+    lp.xValueAxis.valueMin, lp.xValueAxis.valueMax = 1, 30
+    lp.xValueAxis.valueSteps = [1, 5, 10, 15, 20, 25, 30]
+    lp.xValueAxis.labels.fontName = "Helvetica"
+    lp.xValueAxis.labels.fontSize = 6.5
+    lp.xValueAxis.labels.fillColor = INK2
+    lp.xValueAxis.strokeColor = HAIR
+    lp.yValueAxis.labels.fontName = "Helvetica"
+    lp.yValueAxis.labels.fontSize = 6.5
+    lp.yValueAxis.labels.fillColor = INK2
+    lp.yValueAxis.strokeColor = colors.transparent
+    lp.yValueAxis.visibleGrid = True
+    lp.yValueAxis.gridStrokeColor = HAIR
+    lp.yValueAxis.gridStrokeWidth = 0.5
+    lp.yValueAxis.labelTextFormat = lambda v: kilo(v)
     d.add(lp)
+    # direct end labels (relief rule for sub-3:1 hues)
+    def end_label(series, text, color, dy=0):
+        yv = series[-1]
+        ypix = 30 + (yv - lp.yValueAxis.valueMin) / (lp.yValueAxis.valueMax - lp.yValueAxis.valueMin) * 168
+        s = String(470, min(max(ypix + dy, 34), 192), text, fontName="Helvetica-Bold",
+                   fontSize=6.6, fillColor=color, textAnchor="start")
+        d.add(s)
+    # place after axis computed: approximate using data ranges
+    lo = min(min(eq), min(cf), min(tw), 0)
+    hi = max(max(eq), max(cf), max(tw))
+    def ypix(v):
+        return 30 + (v - lo) / (hi - lo or 1) * 168
+    lbls = [("Total", ypix(tw[-1]), D_BLUE),
+            ("Equity", ypix(eq[-1]), colors.HexColor("#128a60")),
+            ("Cashflow", ypix(cf[-1]), colors.HexColor("#b47a00"))]
+    lbls.sort(key=lambda t: -t[1])
+    placed = []
+    for name, yv, col in lbls:
+        yv = min(max(yv, 30), 192)
+        while any(abs(yv - p) < 9 for p in placed):
+            yv -= 9
+        placed.append(yv)
+        d.add(String(470, yv, name, fontName="Helvetica-Bold", fontSize=6.6, fillColor=col))
     story.append(d)
     story.append(Paragraph(
-        '<font color="#1B7F79">&#9632;</font> Equity &nbsp;&nbsp;'
-        '<font color="#C9A84C">&#9632;</font> Cumulative after-tax cashflow &nbsp;&nbsp;'
-        '<font color="#0D1B2A">&#9632;</font> Total wealth &nbsp;&nbsp; (years 1-30)', st_note))
+        f'<font color="#2a78d6"><b>&#9632; Total wealth</b></font>&nbsp;&nbsp; '
+        f'<font color="#128a60"><b>&#9632; Equity</b></font>&nbsp;&nbsp; '
+        f'<font color="#b47a00"><b>&#9632; Cumulative after-tax cashflow</b></font>', st["note"]))
+    story.append(Spacer(1, 0.3 * cm))
+    att = R.get("attribution", {})
+    story.append(stat_tiles([
+        ("Lifetime rental cashflow", money(att.get("income")),
+         f"{pct(att.get('income_pct'), 0)} of total profit"),
+        ("Capital growth, after tax", money(att.get("capital")),
+         f"{pct(att.get('capital_pct'), 0)} of total profit"),
+        ("Yield on cost", pct(R.get("yield_on_cost")), "stabilised net rent / all-in cost"),
+        ("Implied exit cap rate", pct(R.get("terminal_value", {}).get("implied_exit_cap_rate")),
+         "sanity check on the exit price"),
+    ]))
     story.append(Spacer(1, 0.25 * cm))
-    story.append(Paragraph("Returns &amp; Valuation Rigour", st_h2))
-    attribution = R.get("attribution", {})
-    tv = R.get("terminal_value", {})
-    story.append(tbl(["Metric", "Value", "Metric", "Value"], [
-        ["IRR - levered (your cash)", pct(R.get("irr_levered")),
-         "IRR - unlevered (the asset)", pct(R.get("irr_unlevered"))],
-        ["Leverage contribution", pct(R.get("leverage_contribution")),
-         "IRR - real (after inflation)", pct(R.get("irr_real_levered"))],
-        ["Equity multiple (MOIC)", f"{R.get('equity_multiple', '-')}x",
-         "Cash-on-cash (yr 1)", pct(R.get("coc_year1"))],
-        ["Income share of profit", pct(attribution.get("income_pct")),
-         "Capital share of profit", pct(attribution.get("capital_pct"))],
-        ["Yield on cost", pct(R.get("yield_on_cost")),
-         "Implied exit cap rate", pct(tv.get("implied_exit_cap_rate"))],
-        ["Benchmark terminal wealth (after tax)", money(R.get("benchmark_terminal_wealth")),
-         "Property terminal wealth", money(R.get("property_terminal_wealth"))],
-    ], [4.9 * cm, 3.8 * cm, 4.9 * cm, 3.8 * cm]))
+    mil = []
+    f70 = next((y for y in years if y["lvr"] <= 0.70), None)
+    ue100 = next((y for y in years if y["usable_equity"] >= 100_000), None)
+    dscr1 = next((y for y in years if (y.get("dscr") or 0) >= 1), None)
+    if f70:
+        mil.append(f"LVR reaches 70% in year {f70['year']}")
+    if ue100:
+        mil.append(f"$100k of usable equity by year {ue100['year']} - enough for the next deposit")
+    if dscr1:
+        mil.append(f"rent fully covers the mortgage (DSCR &gt;= 1) from year {dscr1['year']}")
+    if mil:
+        story.append(Paragraph("Milestones: " + "; ".join(mil) + ".", st["body"]))
+    story.append(Spacer(1, 0.1 * cm))
+    story.append(Paragraph("Returns &amp; valuation, in full", st["h2"]))
+    story.append(open_table(
+        ["Metric", "Value", "Metric", "Value"],
+        [["IRR - levered (your cash)", pct(R.get("irr_levered")),
+          "IRR - unlevered (the asset)", pct(R.get("irr_unlevered"))],
+         ["Leverage contribution", pct(R.get("leverage_contribution")),
+          "IRR - real (after inflation)", pct(R.get("irr_real_levered"))],
+         ["Equity multiple (MOIC)", f"{(R.get('equity_multiple') or 0):.2f}x",
+          "Cash-on-cash (yr 1)", pct(R.get("coc_year1"))],
+         ["Market yield at purchase", pct(R.get("market_yield")),
+          "Yield on cost", pct(R.get("yield_on_cost"))],
+         ["Benchmark wealth (after tax)", money(R.get("benchmark_terminal_wealth")),
+          "Property wealth", money(R.get("property_terminal_wealth"))]],
+        [5.1 * cm, 3.6 * cm, 5.1 * cm, 3.6 * cm], aligns=["L", "R", "L", "R"]))
     story.append(PageBreak())
 
-    # -- Page 4: 30-year cashflow --
-    story.append(Paragraph("30-Year Cashflow", st_h1))
+    # ── page 5: inputs ──
+    story += section("Your Inputs", "Every number in this report comes from these")
+    groups = [
+        ("Property", [("State / status", f"{full['state']} · {full['new_or_established']}"),
+                      ("Purchase price", money(full["purchase_price"])),
+                      ("Purchased", f"{full['purchase_month']}/{full['year_of_purchase']}"),
+                      ("Analysis horizon", f"{sale_year} years")]),
+        ("Finance", [("Deposit", pct(full["deposit_pct"], 0) + (" + LMI capitalised" if full.get("capitalise_lmi") else "")),
+                     ("Loan", f"{full['loan_type']}, {full['loan_term_years']} yrs"
+                              + (f", IO {full['io_period_years']} yrs" if full["loan_type"] == "Interest Only" else "")),
+                     ("Interest rate", pct(full["interest_rate"], 2)
+                      + (f" (fixed {pct(full['fixed_rate'], 2)} for {full['fixed_rate_years']} yrs)" if full.get("fixed_rate_years") else "")),
+                     ("Offset balance", money(full.get("offset_balance", 0)))]),
+        ("Rental", [("Weekly rent", money(full["weekly_rent"]) + "/wk"),
+                    ("Occupancy", pct(full["occupancy_rate"], 0)),
+                    ("Rent growth", pct(full["rent_growth_rate"])),
+                    ("Management fee", pct(full["management_fee_pct"], 1))]),
+        ("Ownership", [("Structure", str(full["ownership_structure"]).upper()),
+                       ("Split", f"{full['inv1_name']} {pct(full['inv1_ownership_pct'], 0)} / "
+                                 f"{full['inv2_name']} {pct(1 - full['inv1_ownership_pct'], 0)} ({full['ownership_type']})"),
+                       ("Incomes", f"{money(full['inv1_other_income'])} / {money(full['inv2_other_income'])}"),
+                       ("Land value", money(full.get("land_value", 0)) if full.get("land_value") else "not supplied (manual land tax)")]),
+        ("Growth &amp; exit", [("Capital growth", pct(full["capital_growth_rate"])),
+                               ("Inflation / salary growth", f"{pct(full['inflation_rate'])} / {pct(full['income_growth_rate'])}"),
+                               ("Selling costs", f"{pct(full['selling_agent_fee_pct'])} + {money(full['other_selling_costs'])}"),
+                               ("Terminal value", str(full["terminal_valuation_method"])
+                                + (f" @ {pct(full['exit_yield'])}" if full["terminal_valuation_method"] != "growth" else " (price x growth)"))]),
+        ("Benchmark", [("Index return", pct(full["benchmark_return"])),
+                       ("Distribution yield", pct(full["benchmark_dist_yield"])),
+                       ("Tax basis", "distributions taxed annually; discounted CGT at exit"),
+                       ("", "")]),
+    ]
+    grows = []
+    for gname, pairs in groups:
+        cell_rows = [[Paragraph(gname, st["h2"])]]
+        inner = [[Paragraph(a, st["td"]), Paragraph(str(b), st["tdb"])] for a, b in pairs if a]
+        it = Table(inner, colWidths=[3.6 * cm, 4.6 * cm])
+        it.setStyle(TableStyle([
+            ("LINEBELOW", (0, 0), (-1, -2), 0.4, HAIR),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.4),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        cell_rows.append([it])
+        cell = Table(cell_rows, colWidths=[8.35 * cm])
+        cell.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                  ("BOTTOMPADDING", (0, -1), (-1, -1), 8)]))
+        grows.append(cell)
+    pairs2 = [[grows[i], grows[i + 1] if i + 1 < len(grows) else ""] for i in range(0, len(grows), 2)]
+    gt = Table(pairs2, colWidths=[8.8 * cm, 8.8 * cm])
+    gt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    story.append(gt)
+    story.append(Paragraph(
+        "The full input set (every expense line, depreciation settings, borrowing costs and "
+        "reform-timing fields) travels with your shareable link and the Excel export.", st["note"]))
+    story.append(PageBreak())
+
+    # ── page 6: 30-year cashflow ──
+    story += section("30-Year Cashflow", "The full projection, year by year")
     cf_rows = []
     for y in years:
-        cf_rows.append([y["year"], money(y["effective_rental"]), money(y["cash_expenses"]),
-                        money(y["noi"]), f"{y['dscr']:.2f}" if y.get("dscr") else "-",
-                        money(y["interest"]), money(y["net_taxable"]), money(y["ng_saving"]),
-                        money(y["after_tax_cf"]), money(y["property_value"]),
-                        money(y["loan_balance"]), money(y["equity"]), pct(y["lvr"], 0)])
-    story.append(tbl(["Yr", "Rent", "Expenses", "NOI", "DSCR", "Interest", "Net Taxable",
-                      "NG Saving", "After-Tax CF", "Value", "Loan", "Equity", "LVR"],
-                     cf_rows, [0.8 * cm, 1.55 * cm, 1.5 * cm, 1.45 * cm, 0.95 * cm, 1.45 * cm,
-                               1.6 * cm, 1.5 * cm, 1.7 * cm, 1.6 * cm, 1.55 * cm, 1.55 * cm,
-                               0.85 * cm]))
+        cf_rows.append([y["year"], kilo(y["effective_rental"]), kilo(y["cash_expenses"]),
+                        kilo(y["noi"]), f"{y['dscr']:.2f}" if y.get("dscr") else "-",
+                        kilo(y["interest"]), kilo(y["net_taxable"]), kilo(y["ng_saving"]),
+                        kilo(y["after_tax_cf"]), kilo(y["property_value"]),
+                        kilo(y["loan_balance"]), kilo(y["equity"]), pct(y["lvr"], 0)])
+    story.append(open_table(
+        ["Yr", "Rent", "Expense", "NOI", "DSCR", "Interest", "Taxable", "NG",
+         "ATCF", "Value", "Loan", "Equity", "LVR"],
+        cf_rows,
+        [0.7 * cm, 1.45 * cm, 1.45 * cm, 1.35 * cm, 1.15 * cm, 1.4 * cm, 1.5 * cm, 1.35 * cm,
+         1.5 * cm, 1.55 * cm, 1.55 * cm, 1.55 * cm, 0.9 * cm]))
+    story.append(Paragraph(
+        "Figures rounded to the nearest $1k for readability - the Excel export carries exact "
+        "values. ATCF = after-tax cashflow; NG = negative-gearing tax benefit.", st["note"]))
     story.append(PageBreak())
 
-    # -- Page 5: tax analysis --
-    story.append(Paragraph("Tax Analysis", st_h1))
+    # ── page 7: tax analysis ──
+    story += section("Tax Analysis", "Year-aware brackets and the 2026-27 reforms")
     gf = td.get("ng_grandfathered")
-    story.append(Paragraph(
-        f"Purchased {td.get('fy_label_purchase', '')}, sold {td.get('fy_label_sale', '')}. "
-        f"Year-aware brackets applied (16% to FY2025-26, 15% FY2026-27, 14% FY2027-28+). "
-        f"Negative gearing: "
-        f"{'GRANDFATHERED - full deductibility retained' if gf else 'the 2026-27 Budget reform applies (losses quarantined from FY2027-28)'}. "
-        f"CGT regime at sale: {result.get('cgt_worksheet', {}).get('regime_label', '')}.", st_body))
+    story.append(callout(
+        "Negative gearing: GRANDFATHERED - full deductibility retained." if gf else
+        "The 2026-27 Budget negative-gearing reform APPLIES to this purchase.",
+        (f"Purchased {td.get('fy_label_purchase', '')} (before the 12 May 2026 cutoff), sold "
+         f"{td.get('fy_label_sale', '')}. Losses keep offsetting salaries; the CGT reform still "
+         f"applies to gains accruing after 1 July 2027." if gf else
+         f"Purchased {td.get('fy_label_purchase', '')}, sold {td.get('fy_label_sale', '')}. From "
+         f"FY2027-28, losses are quarantined to property income and the capital gain at sale; the "
+         f"carried-loss schedule below tracks every dollar until it is recovered.")))
+    story.append(Spacer(1, 0.3 * cm))
     rc = result.get("regime_comparison")
     if rc:
-        story.append(Paragraph("Impact of the 2026-27 Budget Reforms (old vs new law)", st_h2))
-        story.append(tbl(["Measure", "Old law", "Current law", "Impact"], [
-            ["Lifetime negative-gearing benefit", money(rc["ng_benefit_old"]),
-             money(rc["ng_benefit_new"]), money(rc["ng_benefit_impact"])],
-            ["After-tax capital gain", money(rc["after_tax_cg_old"]),
-             money(rc["after_tax_cg_new"]), money(rc["cg_impact"])],
-            ["Total", "", "", money(rc["total_impact"])],
-        ], [6.4 * cm, 3.6 * cm, 3.6 * cm, 3.6 * cm]))
+        story.append(Paragraph("What the reforms cost (old law vs current law)", st["h2"]))
+        story.append(open_table(
+            ["Measure", "Old law", "Current law", "Impact"],
+            [["Lifetime negative-gearing benefit", money(rc["ng_benefit_old"]),
+              money(rc["ng_benefit_new"]), money(rc["ng_benefit_impact"])],
+             ["After-tax capital gain", money(rc["after_tax_cg_old"]),
+              money(rc["after_tax_cg_new"]), money(rc["cg_impact"])],
+             ["<b>Total impact</b>", "", "", f"<b>{money(rc['total_impact'])}</b>"]],
+            [7 * cm, 3.4 * cm, 3.4 * cm, 3.4 * cm], aligns=["L", "R", "R", "R"]))
     ts = result.get("tax_schedule", {})
     for key, label in (("inv1", full["inv1_name"]), ("inv2", full["inv2_name"])):
         rows = [[r["year"], r["fy_label"], money(r["taxable_income"]), money(r["total_tax"]),
-                 pct(r["marginal_rate"], 1), money(r["tax_without"]), money(r["tax_with"]),
-                 money(r["gearing_benefit"])] for r in ts.get(key, [])]
+                 pct(r["marginal_rate"], 1), money(r["gearing_benefit"])]
+                for r in ts.get(key, [])]
         if rows:
-            story.append(Paragraph(f"Per-Year Tax Position - {label}", st_h2))
-            story.append(tbl(["Yr", "FY", "Taxable", "Total Tax", "Marginal", "Tax w/o",
-                              "Tax with", "Benefit"], rows,
-                             [0.8 * cm, 1.9 * cm, 2.3 * cm, 2.2 * cm, 1.6 * cm, 2.3 * cm,
-                              2.3 * cm, 2.1 * cm]))
+            story.append(Paragraph(f"Per-Year Tax Position - {label}", st["h2"]))
+            story.append(open_table(
+                ["Yr", "FY", "Taxable income", "Total tax", "Marginal", "Property benefit"],
+                rows, [1 * cm, 2.2 * cm, 3.4 * cm, 3.2 * cm, 2.2 * cm, 3.4 * cm]))
     cl = [x for x in result.get("carried_loss_schedule", [])
           if x["quarantined"] or x["carried_loss_balance"] > 0]
     if cl:
-        story.append(Paragraph("Carried-Forward (Quarantined) Losses", st_h2))
-        story.append(tbl(["Yr", "FY year", "Loss Added", "Absorbed", "Balance"],
-                         [[x["year"], x["calendar_year"], money(x["loss_added"]),
-                           money(x["loss_absorbed"]), money(x["carried_loss_balance"])]
-                          for x in cl],
-                         [1.2 * cm, 2 * cm, 3 * cm, 3 * cm, 3.4 * cm]))
+        story.append(Paragraph("Carried-forward (quarantined) losses", st["h2"]))
+        story.append(open_table(
+            ["Yr", "FY year", "Loss added", "Absorbed", "Balance"],
+            [[x["year"], x["calendar_year"], money(x["loss_added"]),
+              money(x["loss_absorbed"]), money(x["carried_loss_balance"])] for x in cl],
+            [1.2 * cm, 2.4 * cm, 3.6 * cm, 3.6 * cm, 3.8 * cm]))
     story.append(PageBreak())
 
-    # -- Page 6: CGT worksheet --
-    story.append(Paragraph("CGT Worksheet", st_h1))
+    # ── page 8: CGT worksheet ──
+    story += section("CGT Worksheet", "The sale, line by line")
     w = result.get("cgt_worksheet", {})
     badge = f"Regime: <b>{w.get('regime_label', '')}</b>"
     if w.get("min_tax_applied"):
-        badge += " &nbsp;-&nbsp; 30% minimum tax binds"
+        badge += " &nbsp;·&nbsp; the 30% minimum tax binds"
     if w.get("elected"):
-        badge += f" &nbsp;-&nbsp; new-build election: {w.get('elected')}"
-    story.append(Paragraph(badge, st_body))
-    story.append(tbl(["Line", "Amount"],
-                     [[li["label"], money(li["amount"])] for li in w.get("lines", [])],
-                     [11.5 * cm, 4 * cm]))
-    story.append(Spacer(1, 0.2 * cm))
-    story.append(Paragraph(
-        f"Net sale proceeds after loan repayment and all taxes: "
-        f"<b>{money(result['portfolio']['net_sale_proceeds'])}</b>", st_body))
+        badge += f" &nbsp;·&nbsp; new-build election: <b>{w.get('elected')} method</b>"
+    story.append(Paragraph(badge, st["body"]))
+    wl_rows = []
+    for li in w.get("lines", []):
+        lab = li["label"]
+        bold = lab in ("Net proceeds", "Adjusted cost base", "Gross capital gain",
+                       "CGT payable", "After-tax capital gain")
+        wl_rows.append([f"<b>{lab}</b>" if bold else lab,
+                        f"<b>{money(li['amount'])}</b>" if bold else money(li["amount"])])
+    story.append(open_table(["Line", "Amount"], wl_rows, [12.4 * cm, 4.6 * cm]))
+    story.append(Spacer(1, 0.25 * cm))
+    story.append(stat_tiles([
+        ("Net sale proceeds", money(result["portfolio"]["net_sale_proceeds"]),
+         "after loan repayment and all taxes"),
+        ("Effective tax on gain", pct((w and result["cgt"]["combined"]["cgt_tax"] /
+                                       max(1, result["cgt"]["combined"]["gross_cg"])) or 0),
+         "CGT / gross capital gain"),
+        ("Div 43 claimed", money(result["cgt"]["div43_claimed"]), "reduces the cost base at sale"),
+        ("Selling costs", money(result["cgt"]["selling_costs"]), "agent + legals at exit"),
+    ]))
     story.append(PageBreak())
 
-    # -- Page 7: risk --
-    story.append(Paragraph("Risk Analysis", st_h1))
-    story.append(Paragraph("Stress Tests - survival under shocks", st_h2))
-    story.append(tbl(["Shock", "Result", "Weekly Holding Cost", "Minimum Equity"],
-                     [[v["label"], "PASS" if v["pass"] else "FAIL",
-                       money(v["criteria"]["weekly_holding_cost"]) + "/wk",
-                       money(v["criteria"]["min_equity"])] for v in stress.values()],
-                     [6.2 * cm, 1.8 * cm, 3.8 * cm, 3.7 * cm]))
-    story.append(Paragraph("Buy vs Rentvest (after tax)", st_h2))
-    cross = (f"; buying overtakes in year {bvr['crossover_year']}."
-             if bvr.get("crossover_year") else "; buying never overtakes within the hold.")
+    # ── page 9: risk ──
+    story += section("Risk Analysis", "Survival before returns")
+    story.append(Paragraph("Stress Tests", st["h2"]))
+    chip_row = []
+    for v in stress.values():
+        okc = GOOD if v["pass"] else BAD
+        cell = Table([[Paragraph("PASS" if v["pass"] else "FAIL", st["chip"])],
+                      [Paragraph(v["label"], PS("cl", fontSize=6.6, leading=8.4,
+                                                textColor=INK, alignment=TA_CENTER))],
+                      [Paragraph(f"{money(v['criteria']['weekly_holding_cost'])}/wk",
+                                 PS("cs", fontSize=6.4, leading=8, textColor=INK2,
+                                    alignment=TA_CENTER))]],
+                     colWidths=[3.25 * cm])
+        cell.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, 0), okc),
+            ("BACKGROUND", (0, 1), (0, -1), IVORY),
+            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        chip_row.append(cell)
+    ct = Table([chip_row], colWidths=[3.48 * cm] * len(chip_row))
+    ct.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                            ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    story.append(ct)
+    story.append(Spacer(1, 0.3 * cm))
+    story.append(Paragraph("Monte Carlo - 400 randomised futures", st["h2"]))
+    samples = mc["samples"]
+    lo_s, hi_s = min(samples), max(samples)
+    nbins = 24
+    wbin = (hi_s - lo_s) / nbins or 1
+    counts = [0] * nbins
+    for s_ in samples:
+        counts[min(nbins - 1, int((s_ - lo_s) / wbin))] += 1
+    hist = Drawing(492, 140)
+    hist.add(Rect(0, 0, 492, 140, strokeColor=None, fillColor=PAPER))
+    vb = VerticalBarChart()
+    vb.x, vb.y, vb.width, vb.height = 40, 22, 430, 100
+    vb.data = [counts]
+    vb.categoryAxis.categoryNames = ["" for _ in counts]
+    vb.categoryAxis.strokeColor = HAIR
+    vb.valueAxis.visible = False
+    vb.bars[0].fillColor = D_BLUE
+    vb.bars[0].strokeColor = colors.white
+    vb.bars[0].strokeWidth = 0.7
+    hist.add(vb)
+    for label, val in (("P10", mc["p10"]), ("P50", mc["p50"]), ("P90", mc["p90"])):
+        xpix = 40 + (val - lo_s) / (hi_s - lo_s or 1) * 430
+        hist.add(Line(xpix, 22, xpix, 128, strokeColor=NAVY, strokeWidth=0.9,
+                      strokeDashArray=[2, 2]))
+        hist.add(String(xpix, 131, f"{label} {kilo(val)}", fontName="Helvetica-Bold",
+                        fontSize=6.6, fillColor=NAVY, textAnchor="middle"))
+    hist.add(String(46, 8, f"after-tax capital gain across simulations ({kilo(lo_s)} to {kilo(hi_s)})",
+                    fontName="Helvetica", fontSize=6.4, fillColor=INK2))
+    story.append(hist)
+    story.append(Spacer(1, 0.3 * cm))
+    story.append(Paragraph("Buy vs Rentvest (after tax)", st["h2"]))
+    cross = (f" Buying overtakes the index in year {bvr['crossover_year']}."
+             if bvr.get("crossover_year") else " Buying never overtakes within the hold.")
+    story.append(callout(
+        f"{bvr['verdict']} wins over {bvr['sale_year']} years.",
+        f"Buying reaches {money(bvr['buy_terminal'])} vs {money(bvr['rent_terminal'])} from "
+        f"investing the same cash in a {pct(bvr['benchmark_return'])} index, both after tax."
+        + cross))
+    story.append(Spacer(1, 0.35 * cm))
+    story.append(Paragraph("Disclaimer &amp; basis of preparation", st["h2"]))
     story.append(Paragraph(
-        f"<b>{bvr['verdict']}</b> wins over {bvr['sale_year']} years: buying reaches "
-        f"{money(bvr['buy_terminal'])} vs {money(bvr['rent_terminal'])} investing the same cash "
-        f"in a {pct(bvr['benchmark_return'])} index" + cross, st_body))
-    story.append(Paragraph("Monte Carlo - 400 randomised simulations of your after-tax gain",
-                           st_h2))
-    story.append(tbl(["P10 (pessimistic)", "P50 (median)", "P90 (optimistic)"],
-                     [[money(mc["p10"]), money(mc["p50"]), money(mc["p90"])]],
-                     [5.2 * cm, 5.2 * cm, 5.1 * cm]))
-    story.append(Spacer(1, 0.4 * cm))
-    story.append(Paragraph("Disclaimer", st_h2))
-    story.append(Paragraph(
-        "This report is generated by an educational modelling tool from the inputs shown on "
-        "page 2 and does not constitute financial, taxation, investment or legal advice. "
+        "This report is generated by an educational modelling tool from the inputs shown on the "
+        "Your Inputs page and does not constitute financial, taxation, investment or legal advice. "
         "Projections are assumption-driven estimates, not predictions. Tax treatments reflect "
         "legislation as at the preparation date, including the 2026-27 Federal Budget property "
-        "measures (some measures may be subject to final legislation). State duty and land tax "
-        "use the principal residential schedules. Always obtain advice from a registered tax "
-        "agent, solicitor and licensed financial adviser before acting. References: ITAA 1997 "
-        "s.8-1, Div 40, Div 43, s.110-25/45, Div 115; s.25-25; Medicare Levy Act 1986.", st_note))
+        "measures (which may be subject to final legislation). State duty and land tax use the "
+        "principal residential schedules. Obtain advice from a registered tax agent, solicitor and "
+        "licensed financial adviser before acting. References: ITAA 1997 s.8-1, Div 40, Div 43, "
+        "s.110-25/45, Div 115; s.25-25; Medicare Levy Act 1986.", st["note"]))
 
     buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=1.7 * cm, bottomMargin=1.8 * cm,
-                            leftMargin=1.6 * cm, rightMargin=1.6 * cm,
+    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=1.7 * cm, bottomMargin=1.9 * cm,
+                            leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             title="Investment Property Analysis")
-    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    doc.build(story, onFirstPage=paint_cover, onLaterPages=paint_page)
     buf.seek(0)
     return buf.read()
 
