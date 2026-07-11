@@ -3033,7 +3033,11 @@ def _validation_error(errors):
                     "fields": errors}), 200
 
 
-# Lightweight per-IP throttle for the CPU-heavy simulation endpoints (public site).
+# Guards for the CPU-heavy simulation endpoints (public site):
+#  1. a GLOBAL concurrency cap — only one simulation at a time, server-wide
+#     (per-IP identity proved unreliable behind proxies/dual-stack in live testing);
+#  2. a per-IP minimum interval as a second layer.
+_sim_slots = threading.BoundedSemaphore(1)
 _last_sim = {}
 _sim_lock = threading.Lock()
 SIM_MIN_INTERVAL = 3.0   # seconds between simulation runs per IP
@@ -3196,10 +3200,15 @@ def api_portfolio_montecarlo():
             errs = validate_inputs(p)
             if errs:
                 return _validation_error([f"property {i + 1} — {e}" for e in errs])
-        if _sim_throttled():
-            return jsonify({"error": "A simulation just ran — try again in a few seconds."}), 200
-        n = min(int(body.get("n", 300)), 300)
-        return jsonify(portfolio_monte_carlo(body, n))
+        if not _sim_slots.acquire(blocking=False):
+            return jsonify({"error": "A simulation is already running — try again in a few seconds."}), 200
+        try:
+            if _sim_throttled():
+                return jsonify({"error": "A simulation just ran — try again in a few seconds."}), 200
+            n = min(int(body.get("n", 300)), 300)
+            return jsonify(portfolio_monte_carlo(body, n))
+        finally:
+            _sim_slots.release()
     except Exception as e:
         return jsonify({"error": f"Portfolio MC error: {e}"}), 200
 
@@ -3240,10 +3249,15 @@ def api_montecarlo():
         errs = validate_inputs(base)
         if errs:
             return _validation_error(errs)
-        if _sim_throttled():
-            return jsonify({"error": "A simulation just ran — try again in a few seconds."}), 200
-        n = min(int(body.get("n", 1000)), 1000)
-        return jsonify(monte_carlo(base, n))
+        if not _sim_slots.acquire(blocking=False):
+            return jsonify({"error": "A simulation is already running — try again in a few seconds."}), 200
+        try:
+            if _sim_throttled():
+                return jsonify({"error": "A simulation just ran — try again in a few seconds."}), 200
+            n = min(int(body.get("n", 1000)), 1000)
+            return jsonify(monte_carlo(base, n))
+        finally:
+            _sim_slots.release()
     except Exception as e:
         return jsonify({"error": str(e)}), 200
 

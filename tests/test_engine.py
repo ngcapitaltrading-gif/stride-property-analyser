@@ -1315,3 +1315,21 @@ def test_sim_throttle_is_race_free():
     [t.start() for t in ts]; [t.join() for t in ts]
     assert sorted(results) == [False, True]
     app._last_sim.clear()
+
+
+def test_simulation_global_concurrency_cap():
+    # While one simulation holds the slot, a second request is refused regardless of IP.
+    app._last_sim.clear()
+    assert app._sim_slots.acquire(blocking=False)   # occupy the slot (simulate a running MC)
+    try:
+        c = app.app.test_client()
+        d = c.post("/api/montecarlo",
+                   json={"base_inputs": {}, "n": 50},
+                   headers={"X-Forwarded-For": "198.51.100.7"}).get_json()
+        assert "error" in d and "already running" in d["error"]
+    finally:
+        app._sim_slots.release()
+    # Slot free again -> runs.
+    d = app.app.test_client().post("/api/montecarlo", json={"base_inputs": {}, "n": 50}).get_json()
+    assert "error" not in d
+    app._last_sim.clear()
