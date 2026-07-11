@@ -95,6 +95,11 @@
       border-radius:999px;padding:13px 18px;font-size:14px;font-weight:700;
       box-shadow:0 6px 20px rgba(13,27,42,.35);cursor:pointer;}
     main{overflow-x:hidden;}   /* clamp page width; cards/tables keep their own x-scroll */
+    /* the stacked KPI header is taller than a phone screen — a sticky block taller
+       than the viewport pins permanently and hides everything scrolling behind it */
+    main > .sticky{position:static!important;}
+    #tabbar{position:sticky;top:0;z-index:40;background:var(--bg);
+      padding-top:8px;padding-bottom:2px;box-shadow:0 6px 12px -8px rgba(13,27,42,.18);}
     /* stack every multi-column grid; keep a few as 2-up */
     [class*="grid-cols-"]{grid-template-columns:repeat(1,minmax(0,1fr))!important;}
     #kpi-strip,#summary-grid,#returns-grid,#pf-kpis,#sell-result,#mc-stats,#pf-mc-stats,
@@ -165,7 +170,7 @@
     </div>
 
     <!-- TABS -->
-    <div class="px-4 pt-3">
+    <div class="px-4 pt-3" id="tabbar">
       <div class="flex gap-1 flex-wrap" id="tabnav">
         <button data-tab="overview" class="tab-btn active px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Overview</button>
         <button data-tab="cashflow" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Cashflow</button>
