@@ -75,6 +75,44 @@
   .lvr-green{background:#d6efdc;color:#1e7a3e;font-weight:600;}
   .spin{width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:s 0.7s linear infinite;display:inline-block;}
   @keyframes s{to{transform:rotate(360deg);}}
+  /* ── mobile drawer chrome (hidden on desktop) ── */
+  #menuBtn{display:none;}
+  #menuBtn2{display:none;}
+  #drawerBack{display:none;}
+  /* ── phone / small-tablet layout ── */
+  @media (max-width:900px){
+    /* sidebar becomes an off-canvas drawer */
+    .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:160;width:min(340px,88vw);
+      transform:translateX(-105%);transition:transform .25s ease;box-shadow:0 0 40px rgba(13,27,42,.35);}
+    .sidebar.open{transform:none;}
+    #drawerBack{position:fixed;inset:0;background:rgba(13,27,42,.45);z-index:150;}
+    #drawerBack.show{display:block;}
+    #menuBtn2{display:inline-flex;align-items:center;gap:5px;background:var(--navy);
+      color:#fff;border:none;border-radius:9px;padding:7px 12px;font-size:12.5px;
+      font-weight:700;cursor:pointer;flex-shrink:0;}
+    #menuBtn{display:flex;position:fixed;right:14px;bottom:14px;z-index:170;
+      align-items:center;gap:7px;background:var(--navy);color:#fff;border:none;
+      border-radius:999px;padding:13px 18px;font-size:14px;font-weight:700;
+      box-shadow:0 6px 20px rgba(13,27,42,.35);cursor:pointer;}
+    main{overflow-x:hidden;}   /* clamp page width; cards/tables keep their own x-scroll */
+    /* stack every multi-column grid; keep a few as 2-up */
+    [class*="grid-cols-"]{grid-template-columns:repeat(1,minmax(0,1fr))!important;}
+    #kpi-strip,#summary-grid,#returns-grid,#pf-kpis,#sell-result,#mc-stats,#pf-mc-stats,
+    #stress-cards,#payg,#npv-cards,#pf-props{grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+    /* tab bar scrolls horizontally instead of wrapping */
+    #tabnav{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;
+      scrollbar-width:none;padding-bottom:2px;}
+    #tabnav::-webkit-scrollbar{display:none;}
+    .tab-btn{white-space:nowrap;flex:none;}
+    /* wide tables scroll inside their card instead of breaking the page */
+    .card{padding:13px 14px;overflow-x:auto;}
+    .scroll-area{max-height:420px;}
+    table.data{min-width:560px;}
+    .chart-h{height:230px;} .chart-h.tall{height:270px;} .chart-h.short{height:190px;}
+    /* iOS zooms the page when focusing inputs under 16px — keep drawer inputs at 16px */
+    .sidebar input,.sidebar select{font-size:16px!important;}
+    .p-4{padding:0.7rem!important;}
+  }
   .scroll-area{max-height:480px;overflow:auto;}
   .scroll-area::-webkit-scrollbar{width:8px;height:8px;} .scroll-area::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}
   .field-num{font-size:11px;color:var(--teal);font-weight:600;}
@@ -113,14 +151,14 @@
     <div id="sidebar-sections"></div>
     <div class="p-3 text-[10px] text-gray-400 leading-tight">Educational use only. Not financial/tax advice. See disclaimer.</div>
   </aside>
-
   <!-- ─────────── MAIN ─────────── -->
   <main class="flex-1 overflow-y-auto">
     <!-- KPI STRIP -->
     <div class="sticky top-0 z-20 bg-white border-b px-4 pt-3 pb-2" style="border-color:var(--border)">
-      <div class="flex items-center justify-between mb-2">
-        <div class="text-sm font-bold" id="prop-title">—</div>
-        <div id="calc-status" class="text-xs text-gray-400"></div>
+      <div class="flex items-center justify-between mb-2 gap-2">
+        <button id="menuBtn2" aria-label="Open inputs">⚙ Inputs</button>
+        <div class="text-sm font-bold truncate" id="prop-title">—</div>
+        <div id="calc-status" class="text-xs text-gray-400 flex-shrink-0"></div>
       </div>
       <div id="kpi-strip" class="grid grid-cols-5 gap-2"></div>
       <div id="health-strip" class="flex flex-wrap gap-1.5 mt-2"></div>
@@ -331,6 +369,8 @@
     </div>
   </main>
 </div>
+<div id="drawerBack"></div>
+<button id="menuBtn" aria-label="Open inputs">⚙ Inputs</button>
 
 <script>
 // ═══════════════════════ STATE & HELPERS ═══════════════════════
@@ -1079,6 +1119,16 @@ $('#pf-add').onclick=()=>{pfInit();const n=PF_PROPS.length+1;const last=PF_PROPS
 $('#pf-run').onclick=pfRun;
 $('#pf-velocity').onclick=pfVelocity;
 $('#pf-mc').onclick=pfMonteCarlo;
+
+// ─── Mobile input drawer ───
+const _sidebar=document.querySelector('.sidebar');
+function drawer(open){
+  _sidebar.classList.toggle('open',open);
+  $('#drawerBack').classList.toggle('show',open);
+}
+$('#menuBtn').onclick=()=>drawer(!_sidebar.classList.contains('open'));
+$('#menuBtn2').onclick=()=>drawer(!_sidebar.classList.contains('open'));
+$('#drawerBack').onclick=()=>drawer(false);
 
 $('#tabnav').addEventListener('click',e=>{
   const b=e.target.closest('.tab-btn'); if(!b)return;
