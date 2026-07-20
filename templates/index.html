@@ -588,14 +588,17 @@ function kpiCard(label,value,sub,cls,trend,accent){
     <div class="text-[10px] text-gray-400 tnum mt-0.5">${sub||''}</div></div>`;
 }
 function ngSubLabel(){
-  // Under the 2026-27 reform, quarantined losses stop offsetting salary from
-  // FY2027-28 — so a year-1 saving is not an annual saving. Say which it is.
-  const Y=(RESULT.years||[]), sale=RESULT.meta?RESULT.meta.sale_year:10;
-  const flowing=Y.slice(0,sale).filter(y=>!y.ng_quarantined&&y.ng_saving>0).length;
-  if(flowing===0) return 'quarantined — none vs salary';
-  if(flowing>=sale) return 'tax saved/yr';
-  const first=Y.find(y=>y.ng_quarantined);
-  return `yr 1 only — quarantined from ${first?first.calendar_year:''}`;
+  // Say what the year-1 figure actually is: an ongoing annual saving, a one-off
+  // before the 2026-27 reform quarantines losses, fully quarantined, or simply
+  // absent because the property is positively geared (no loss to deduct).
+  const Y=(RESULT.years||[]).slice(0,RESULT.meta?RESULT.meta.sale_year:10);
+  const sale=Y.length;
+  const flowing=Y.filter(y=>!y.ng_quarantined&&y.ng_saving>0).length;
+  const firstQ=Y.find(y=>y.ng_quarantined);
+  if(flowing>=sale&&sale>0) return 'tax saved/yr';
+  if(flowing>0&&firstQ) return `yr 1 only — quarantined from ${firstQ.calendar_year}`;
+  if(firstQ) return 'quarantined — none vs salary';
+  return 'positively geared — no offset';
 }
 function renderKpis(){
   const k=RESULT.kpis, p=prevKpis;

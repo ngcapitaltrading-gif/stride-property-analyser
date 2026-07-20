@@ -3701,13 +3701,15 @@ def build_pdf(inp, result):
     ng_flow_years = sum(1 for y in years[:sale_year]
                         if not y.get("ng_quarantined") and y["ng_saving"] > 0)
     first_q = next((y for y in years[:sale_year] if y.get("ng_quarantined")), None)
-    if ng_flow_years == 0:
-        ng_period, ng_note = "", "quarantined - none against salary"
-    elif ng_flow_years >= sale_year:
+    if ng_flow_years >= sale_year:
         ng_period, ng_note = "/yr", "year 1, both investors"
-    else:
+    elif ng_flow_years > 0 and first_q:
         ng_period = " (yr 1)"
-        ng_note = f"only yr 1 - quarantined from {first_q['calendar_year'] if first_q else ''}"
+        ng_note = f"only yr 1 - quarantined from {first_q['calendar_year']}"
+    elif first_q:
+        ng_period, ng_note = "", "quarantined - none against salary"
+    else:
+        ng_period, ng_note = "", "positively geared - no offset"
     story.append(stat_tiles([
         ("Purchase price", money(k["purchase_price"]), f"{full['state']} · {full['new_or_established']}"),
         ("Cash invested", money(k["cash_invested"]), f"deposit + costs at {pct(k['lvr'], 0)} LVR"),

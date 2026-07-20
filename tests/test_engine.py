@@ -1333,3 +1333,40 @@ def test_simulation_global_concurrency_cap():
     d = app.app.test_client().post("/api/montecarlo", json={"base_inputs": {}, "n": 50}).get_json()
     assert "error" not in d
     app._last_sim.clear()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  NEGATIVE-GEARING LABELLING — the year-1 saving must describe its own regime
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _report_text(overrides):
+    from io import BytesIO
+    from pypdf import PdfReader
+    pdf = app.build_pdf(overrides, app.PropertyModel(overrides).run())
+    return "\n".join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages[:2])
+
+
+@pytest.mark.parametrize("overrides,expected", [
+    # grandfathered (pre-12 May 2026): losses flow for the whole hold
+    ({"year_of_purchase": 2025}, "year 1, both investors"),
+    # established, bought after the cutoff but before 1 Jul 2027 -> yr 1 only
+    ({"year_of_purchase": 2026, "purchase_month": 7,
+      "new_or_established": "Established"}, "only yr 1 - quarantined from 2027"),
+    # established, bought once the reform is in force -> never offsets salary
+    ({"year_of_purchase": 2027, "state": "NSW"}, "quarantined - none against salary"),
+    # new build is exempt from the quarantine
+    ({"year_of_purchase": 2028, "state": "QLD",
+      "new_or_established": "New"}, "year 1, both investors"),
+    # entity structures quarantine regardless of date
+    ({"ownership_structure": "smsf"}, "quarantined - none against salary"),
+    # positively geared: no loss exists — must NOT be described as quarantined
+    ({"weekly_rent": 1600, "purchase_price": 450_000,
+      "deposit_pct": 0.40}, "positively geared - no offset"),
+])
+def test_ng_saving_labelled_by_regime(overrides, expected):
+    assert expected in _report_text(overrides)
+
+
+def test_positively_geared_not_called_quarantined():
+    txt = _report_text({"weekly_rent": 1600, "purchase_price": 450_000, "deposit_pct": 0.40})
+    assert "quarantined" not in txt.split("Health checks")[0]
