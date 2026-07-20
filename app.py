@@ -3696,11 +3696,24 @@ def build_pdf(inp, result):
             f"{money(R.get('benchmark_terminal_wealth'))} over {sale_year} years - test the sensitivity "
             f"of the growth assumption before proceeding."))
     story.append(Spacer(1, 0.3 * cm))
+    # Negative gearing is quarantined for post-reform established property, so a
+    # year-1 saving is not necessarily an annual one — label it accurately.
+    ng_flow_years = sum(1 for y in years[:sale_year]
+                        if not y.get("ng_quarantined") and y["ng_saving"] > 0)
+    first_q = next((y for y in years[:sale_year] if y.get("ng_quarantined")), None)
+    if ng_flow_years == 0:
+        ng_period, ng_note = "", "quarantined - none against salary"
+    elif ng_flow_years >= sale_year:
+        ng_period, ng_note = "/yr", "year 1, both investors"
+    else:
+        ng_period = " (yr 1)"
+        ng_note = f"only yr 1 - quarantined from {first_q['calendar_year'] if first_q else ''}"
     story.append(stat_tiles([
         ("Purchase price", money(k["purchase_price"]), f"{full['state']} · {full['new_or_established']}"),
         ("Cash invested", money(k["cash_invested"]), f"deposit + costs at {pct(k['lvr'], 0)} LVR"),
         ("Weekly position", f"{money(k['weekly_holding_cost'])}/wk", "year-1, after tax"),
-        ("NG tax saving", money(k["combined_ng_saving"]) + "/yr", "year 1, both investors"),
+        ("NG tax saving", money(k["combined_ng_saving"]) + ng_period,
+         "year 1, both investors" if ng_flow_years >= sale_year else ng_note),
         ("IRR - levered", pct(k.get("irr_levered")), f"unlevered {pct(k.get('irr_unlevered'))}"),
         ("Equity multiple", f"{(k.get('equity_multiple') or 0):.2f}x", f"real IRR {pct(k.get('irr_real_levered'))}"),
         (f"Sale price · yr {sale_year}", money(k["sale_price"]), f"gross yield {pct(k['gross_yield'])}"),

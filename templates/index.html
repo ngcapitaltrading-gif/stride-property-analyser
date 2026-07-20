@@ -587,6 +587,16 @@ function kpiCard(label,value,sub,cls,trend,accent){
     <div class="text-[19px] font-extrabold tnum leading-tight mt-0.5 ${cls||''}">${value} <span class="text-[10px] ${arc}">${ar}</span></div>
     <div class="text-[10px] text-gray-400 tnum mt-0.5">${sub||''}</div></div>`;
 }
+function ngSubLabel(){
+  // Under the 2026-27 reform, quarantined losses stop offsetting salary from
+  // FY2027-28 — so a year-1 saving is not an annual saving. Say which it is.
+  const Y=(RESULT.years||[]), sale=RESULT.meta?RESULT.meta.sale_year:10;
+  const flowing=Y.slice(0,sale).filter(y=>!y.ng_quarantined&&y.ng_saving>0).length;
+  if(flowing===0) return 'quarantined — none vs salary';
+  if(flowing>=sale) return 'tax saved/yr';
+  const first=Y.find(y=>y.ng_quarantined);
+  return `yr 1 only — quarantined from ${first?first.calendar_year:''}`;
+}
 function renderKpis(){
   const k=RESULT.kpis, p=prevKpis;
   const tr=(a,b)=>(b===undefined||b===null)?0:(a>b?1:a<b?-1:0);
@@ -595,7 +605,7 @@ function renderKpis(){
     kpiCard('Loan / LVR',fmt$(k.loan_amount),fmtPct(k.lvr,0)+' LVR',k.lvr>0.8?'warn':'',0,k.lvr>0.8?C.warn:PAL.steel),
     kpiCard('Gross Yield',fmtPct(k.gross_yield),'on purchase','',tr(k.gross_yield,p.gross_yield),PAL.khaki),
     kpiCard('Net Yield',fmtPct(k.net_yield),'after costs',clsNum(k.net_yield),tr(k.net_yield,p.net_yield),k.net_yield<0?C.neg:C.pos),
-    kpiCard('Combined NG Saving',fmt$(k.combined_ng_saving),'tax saved/yr','pos',tr(k.combined_ng_saving,p.combined_ng_saving),C.pos),
+    kpiCard('Combined NG Saving',fmt$(k.combined_ng_saving),ngSubLabel(),'pos',tr(k.combined_ng_saving,p.combined_ng_saving),C.pos),
     kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk','after-tax',clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
     kpiCard('Sale Price',fmt$(k.sale_price),'Yr '+RESULT.meta.sale_year,'',tr(k.sale_price,p.sale_price),PAL.steel),
     kpiCard('After-Tax Cap Gain',fmt$(k.after_tax_cg),'net of CGT','pos',tr(k.after_tax_cg,p.after_tax_cg),C.gold),
