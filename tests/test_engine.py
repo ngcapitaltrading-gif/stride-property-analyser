@@ -478,6 +478,10 @@ def test_api_portfolio_defaults(client):
 # (3) VIC stamp duty corrected to the published SRO schedule ($130k-$960k band =
 #     $2,870 + 6% over $130k -> $40,070 on the default $750k, verified online).
 #     Duty down $1,180 -> cash_invested 194,650 -> 193,470 and downstream KPIs.
+# (4) External review corrections: default is second-hand (no phantom Div 40 ->
+#     ng 8,001 -> 7,281 and no recapture at sale), NG computed by exact two-scenario
+#     tax (not flat marginal), and equity CAGR measured on cash actually invested
+#     (0.1827 -> 0.1529 — the review's "honest figure").
 GOLDEN_KPIS = {
     "loan_amount": 600_000.0,
     "lvr": 0.8,
@@ -485,14 +489,14 @@ GOLDEN_KPIS = {
     "total_acquisition_cost": 793_470.0,
     "gross_yield": 0.0416,
     "net_yield": -0.0235,
-    "combined_ng_saving": 8_001.34,
+    "combined_ng_saving": 7_281.34,
     "sale_price": 1_343_135.77,
-    "after_tax_cg": 454_221.22,
-    "irr": 0.0945,
-    "total_return": 330_093.08,
-    "roi": 1.7062,
-    "npv7": 57_890.05,
-    "equity_cagr": 0.1827,
+    "after_tax_cg": 460_611.22,
+    "irr": 0.0935,
+    "total_return": 329_341.62,
+    "roi": 1.7023,
+    "npv7": 55_893.87,
+    "equity_cagr": 0.1529,
 }
 
 
@@ -891,7 +895,9 @@ def test_validate_inputs_catches_bad_values():
 
 def test_api_rejects_negative_price(client):
     d = client.post("/api/calculate", json={"purchase_price": -500_000}).get_json()
-    assert "error" in d and "purchase_price" in d["error"]
+    assert "error" in d and "purchase price" in d["error"]
+    # structured fields carry the raw key for input highlighting
+    assert d["fields"][0]["key"] == "purchase_price"
 
 
 def test_api_rejects_io_longer_than_term(client):
@@ -966,8 +972,12 @@ def test_benchmark_all_growth_only_exit_cgt():
 
 
 def test_overview_benchmark_is_after_tax(model_result):
-    # After-tax benchmark must sit below naive pre-tax compounding of the same cash.
-    pre_tax = model_result["kpis"]["cash_invested"] * 1.075 ** model_result["meta"]["sale_year"]
+    # After-tax benchmark must sit below the pre-tax figure computed the same way
+    # (same contributions, mtr=0). The benchmark now also invests holding costs.
+    atcf = [y["after_tax_cf"] for y in model_result["years"]]
+    pre_tax = app.benchmark_projection(model_result["kpis"]["cash_invested"], atcf, 0.075,
+                                       model_result["meta"]["sale_year"],
+                                       mode="match_cashflows", mtr=0.0)
     assert model_result["returns"]["benchmark_terminal_wealth"] < pre_tax
 
 
@@ -1196,7 +1206,9 @@ def test_quarantined_individual_shows_no_personal_benefit():
 def test_trust_cgt_at_each_beneficiarys_marginal_rate():
     # Trust gains distribute per beneficiary — inv1 and inv2 must carry DIFFERENT
     # marginal rates when their incomes differ (was wrongly inv1's rate for both).
-    r = app.PropertyModel({"ownership_structure": "trust"}).run()
+    # second_hand False so Div 40 recapture exists to test the rate on.
+    r = app.PropertyModel({"ownership_structure": "trust",
+                           "second_hand_property": False}).run()
     c1, c2 = r["cgt"]["inv1"], r["cgt"]["inv2"]
     # same gain per 50% share, different tax -> different rates applied
     assert c1["gross_cg"] == pytest.approx(c2["gross_cg"], abs=2)
@@ -1370,3 +1382,74 @@ def test_ng_saving_labelled_by_regime(overrides, expected):
 def test_positively_geared_not_called_quarantined():
     txt = _report_text({"weekly_rent": 1600, "purchase_price": 450_000, "deposit_pct": 0.40})
     assert "quarantined" not in txt.split("Health checks")[0]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  EXTERNAL REVIEW REGRESSIONS (July 2026 review, items 1, 3, 4, 8 + modelling)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_review1_single_ng_engine(model_result):
+    # The cashflow engine and the per-year tax schedule must produce the SAME
+    # lifetime benefit per investor (previously flat-marginal vs exact disagreed).
+    sale = model_result["meta"]["sale_year"]
+    for key in ("inv1", "inv2"):
+        eng = sum(y["ng_saving_" + key] for y in model_result["years"][:sale])
+        sched = sum(r["gearing_benefit"] for r in model_result["tax_schedule"][key])
+        assert eng == pytest.approx(sched, abs=2.0)
+
+
+def test_review1_exact_beats_flat_across_bracket():
+    # Year where the grown salary sits just above a bracket floor: part of the loss
+    # is relieved at the lower rate — the exact method must be BELOW salary-mtr x loss.
+    r = app.PropertyModel({}).run()
+    y5 = r["years"][4]                      # FY2029-30, inv1 salary ~135k
+    sal5 = 120_000 * 1.03 ** 4
+    flat = abs(y5["net_taxable"]) * 0.5 * app.marginal_rate(sal5, 0.02, year=2029)
+    assert y5["ng_saving_inv1"] < flat - 1
+
+
+def test_review3_portfolio_ties_to_overview(model_result):
+    port = app.PortfolioModel({"properties": [{**app.DEFAULTS, "acquisition_year": 2025,
+                                               "label": "A"}], "portfolio": {}}).run()
+    assert port["kpis"]["final_portfolio_wealth"] == pytest.approx(
+        model_result["kpis"]["total_wealth"], abs=500)
+    assert port["kpis"]["portfolio_irr_levered"] == pytest.approx(
+        model_result["kpis"]["irr"], abs=0.002)
+
+
+def test_review4_no_phantom_div40_on_defaults(model_result):
+    assert all(d["div40"] == 0.0 for d in model_result["depreciation"])
+    assert model_result["cgt"]["combined"]["recapture_tax"] == 0.0
+    # New builds still claim their (new) plant even if the flag is stale-True.
+    nb = app.PropertyModel({"new_or_established": "New", "second_hand_property": True}).run()
+    assert nb["depreciation"][0]["div40"] > 0
+
+
+def test_review8_one_benchmark(model_result):
+    # Overview terminal wealth and buy-vs-rent buy-side are the same realized number,
+    # and the two index benchmarks are within cosmetic distance of each other.
+    b = app.buy_vs_rent({})
+    assert b["buy_terminal"] == pytest.approx(
+        model_result["returns"]["property_terminal_wealth"], abs=500)
+    assert abs(b["rent_terminal"] - model_result["returns"]["benchmark_terminal_wealth"])         < 0.02 * b["rent_terminal"]
+
+
+def test_review_realized_wealth_not_double_counted(model_result):
+    # total wealth == net sale proceeds + banked cashflow (nothing counted twice)
+    sy = model_result["years"][model_result["meta"]["sale_year"] - 1]
+    expected = model_result["portfolio"]["net_sale_proceeds"] + sy["cum_atcf"]
+    assert model_result["kpis"]["total_wealth"] == pytest.approx(expected, abs=2)
+
+
+def test_review_lmi_market_rates():
+    assert app.lmi_estimate(0.95, 712_500) / 712_500 == pytest.approx(0.045, abs=1e-4)
+    assert app.lmi_estimate(0.90, 675_000) / 675_000 == pytest.approx(0.022, abs=1e-4)
+    assert app.lmi_estimate(0.80, 600_000) == 0.0
+
+
+def test_review_sensitivity_table1_is_irr():
+    d = app.sensitivity_table({}, 1)
+    assert "IRR" in d["title"]
+    # values vary ACROSS the interest-rate axis now (the old CG grid did not)
+    row = d["matrix"][3]
+    assert max(row) - min(row) > 0.1

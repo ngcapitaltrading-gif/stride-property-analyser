@@ -79,6 +79,18 @@
   #menuBtn{display:none;}
   #menuBtn2{display:none;}
   #drawerBack{display:none;}
+  /* laptop widths: tabs scroll instead of wrapping onto two rows */
+  @media (max-width:1350px){
+    #tabnav{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;
+      scrollbar-width:none;padding-bottom:2px;}
+    #tabnav::-webkit-scrollbar{display:none;}
+    .tab-btn{white-space:nowrap;flex:none;}
+  }
+  /* invalid-input state */
+  .input-err{outline:2px solid #C0392B!important;outline-offset:1px;border-radius:6px;}
+  #err-banner{background:#FDE8E6;border:1px solid #C0392B;color:#8C2B21;border-radius:10px;
+    padding:9px 13px;font-size:12.5px;font-weight:600;}
+  .stale-results{opacity:.45;pointer-events:none;filter:grayscale(.3);}
   /* ── phone / small-tablet layout ── */
   @media (max-width:900px){
     /* sidebar becomes an off-canvas drawer */
@@ -116,8 +128,29 @@
     .chart-h{height:230px;} .chart-h.tall{height:270px;} .chart-h.short{height:190px;}
     /* iOS zooms the page when focusing inputs under 16px — keep drawer inputs at 16px */
     .sidebar input,.sidebar select{font-size:16px!important;}
+    /* 44px-class touch targets */
+    .sidebar input[type=checkbox]{width:24px;height:24px;}
+    .sidebar input[type=range]{height:32px;}
+    .sidebar .acc-inner label{padding:4px 0;display:inline-block;}
+    /* keep content clear of the floating button */
+    main{padding-bottom:84px;}
+    .sidebar{padding-bottom:96px;}
     .p-4{padding:0.7rem!important;}
+    /* drawer close button (hidden on desktop) */
+    #drawerClose{display:flex;}
+    /* collapse the KPI wall: first four cards + a toggle */
+    #kpi-strip.kpi-collapsed>div:nth-child(n+5){display:none;}
+    #kpiMore{display:block;width:100%;margin-top:6px;padding:7px;border:1px solid var(--border);
+      border-radius:9px;background:#fff;font-size:12px;font-weight:700;color:var(--teal);}
   }
+  #drawerClose{display:none;position:absolute;top:10px;right:10px;background:rgba(255,255,255,.14);
+    color:#fff;border:none;border-radius:8px;width:34px;height:34px;font-size:16px;cursor:pointer;
+    align-items:center;justify-content:center;}
+  #kpiMore{display:none;}
+  /* frozen first column on data tables (all sizes) */
+  table.data th:first-child{position:sticky;left:0;z-index:3;}
+  table.data td:first-child{position:sticky;left:0;background:#fff;z-index:1;}
+  table.data tr:nth-child(even) td:first-child{background:#f8fafc;}
   .scroll-area{max-height:480px;overflow:auto;}
   .scroll-area::-webkit-scrollbar{width:8px;height:8px;} .scroll-area::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}
   .field-num{font-size:11px;color:var(--teal);font-weight:600;}
@@ -136,7 +169,8 @@
 
   <!-- ─────────── SIDEBAR ─────────── -->
   <aside class="sidebar bg-white border-r overflow-y-auto sidebar flex-shrink-0" style="border-color:var(--border)">
-    <div class="p-4 text-white" style="background:var(--navy)">
+    <div class="p-4 text-white relative" style="background:var(--navy)">
+      <button id="drawerClose" aria-label="Close inputs">✕</button>
       <div class="text-lg font-extrabold">🏛 Property Analyser</div>
       <div class="text-xs opacity-70">Institutional-grade · AU · post-2026-27 Budget</div>
     </div>
@@ -165,7 +199,8 @@
         <div class="text-sm font-bold truncate" id="prop-title">—</div>
         <div id="calc-status" class="text-xs text-gray-400 flex-shrink-0"></div>
       </div>
-      <div id="kpi-strip" class="grid grid-cols-5 gap-2"></div>
+      <div id="kpi-strip" class="grid grid-cols-5 gap-2 kpi-collapsed"></div>
+      <button id="kpiMore">Show all KPIs ▾</button>
       <div id="health-strip" class="flex flex-wrap gap-1.5 mt-2"></div>
     </div>
 
@@ -184,6 +219,7 @@
     </div>
 
     <div class="p-4 space-y-4">
+      <div id="err-banner" class="hidden"></div>
       <!-- TAB CONTENTS -->
       <section data-panel="overview" class="space-y-4">
         <div class="grid grid-cols-2 gap-4">
@@ -217,7 +253,7 @@
           <div class="ctitle mb-1">After-Tax Cash Flow</div><div class="text-xs text-gray-400 mb-2">Bars: net cash in/out of pocket each year. Dashed line: taxable rental result. Gold: tax saved.</div><div class="chart-h"><canvas id="ch-atcf"></canvas></div></div>
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-1">Debt Coverage (NOI-based)</div>
-          <div class="text-xs text-gray-400 mb-2">DSCR = net operating income ÷ debt service; ICR = NOI ÷ interest. Below the 1.0 line the rent doesn't cover the debt — the gap is funded from salary (normal for geared residential early on).</div>
+          <div class="text-xs text-gray-400 mb-2">DSCR = net operating income ÷ debt service; ICR = NOI ÷ interest. Below the 1.0 line the rent doesn't cover the debt — the gap is funded from salary (normal for geared residential early on). Axis capped at 3× so the 1.0 line stays readable; late-year ICR runs above the cap.</div>
           <div class="chart-h"><canvas id="ch-coverage"></canvas></div></div>
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-2">30-Year Cashflow Table</div>
@@ -269,6 +305,7 @@
             <div id="split-lbl" class="text-xs text-center mb-2"></div>
             <div class="chart-h short"><canvas id="ch-split"></canvas></div>
             <div id="split-rec" class="text-sm mt-2 text-center font-semibold"></div>
+            <div class="text-[10.5px] text-gray-400 mt-1 leading-tight">Ownership split is fixed at purchase — changing it later costs stamp duty. Extreme splits affect borrowing capacity and, if done purely for tax, can attract ATO attention (Part IVA). Not advice.</div>
             <button id="applySplit" class="mt-2 w-full py-2 rounded text-white text-sm font-semibold" style="background:var(--teal)">Apply Optimal Split</button>
           </div>
         </div>
@@ -329,7 +366,7 @@
       <section data-panel="risk" class="hidden space-y-4">
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-1">Stress Tests — Survival Under Shocks</div>
-          <div class="text-xs text-gray-400 mb-3">Smart money checks survival, not just expected returns. Each shock re-runs the model and grades pass/fail on holding cost and equity.</div>
+          <div class="text-xs text-gray-400 mb-3">Smart money checks survival, not just expected returns. Each shock re-runs the model. <b>Pass criteria:</b> after-tax holding cost stays within $1,000/week AND equity stays positive after the shock.</div>
           <div id="stress-cards" class="grid grid-cols-5 gap-2"></div>
         </div>
         <div class="grid grid-cols-2 gap-4">
@@ -368,7 +405,7 @@
         <div class="card text-xs text-gray-500 leading-relaxed" style="border-color:var(--border)">
           <div class="font-bold text-sm mb-1" style="color:var(--navy)">Legislative References &amp; Disclaimer</div>
           Negative Gearing s.8-1 ITAA 1997 (TR 93/32) · Div 43 Capital Works (2.5%) · Div 40 Plant &amp; Equipment (s.40-27 post-May-2017) · CGT 50% Discount s.115-A · Cost Base s.110-25/45 · Depreciation Recapture s.40-285/295 · PAYG Variation s.15-15 · Medicare Levy Act 1986 · Part IVA s.177 ITAA 1936.<br><br>
-          This model is for educational and illustrative purposes only. It does not constitute financial, taxation, investment or legal advice. Tax outcomes depend on individual circumstances. Results are estimates only. Always consult a registered tax agent (RTA), solicitor and licensed financial adviser (AFSL holder) before making investment decisions. Data current as at the 2024-25 financial year.
+          This model is for educational and illustrative purposes only. It does not constitute financial, taxation, investment or legal advice. Tax outcomes depend on individual circumstances. Results are estimates only. Always consult a registered tax agent (RTA), solicitor and licensed financial adviser (AFSL holder) before making investment decisions. Tax settings current as legislated at July 2026, including the 2026-27 Federal Budget property measures (some pending final legislation).
         </div>
       </section>
     </div>
@@ -500,29 +537,30 @@ function field([key,label,type,opts]){
   const v=INPUTS[key]; const val=VALIDATION[key]||{};
   const wrap=document.createElement('div');
   let inner='';
-  const lab=`<label class="text-xs font-medium text-gray-600">${label}</label>`;
+  const fid='in-'+key;
+  const lab=`<label for="${fid}" class="text-xs font-medium text-gray-600">${label}</label>`;
   if(type==='bool'){
     wrap.className='flex items-center justify-between';
-    inner=`${lab}<input type="checkbox" data-k="${key}" ${v?'checked':''} class="w-4 h-4">`;
+    inner=`${lab}<input id="${fid}" type="checkbox" data-k="${key}" ${v?'checked':''} class="w-4 h-4">`;
   } else if(type==='sel'){
     const o=opts.map(x=>{const[ov,ol]=Array.isArray(x)?x:[x,x];
       const sel=(''+v===''+ov)?'selected':''; return `<option value="${ov}" ${sel}>${ol}</option>`;}).join('');
-    inner=`${lab}<select data-k="${key}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">${o}</select>`;
+    inner=`${lab}<select id="${fid}" data-k="${key}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">${o}</select>`;
   } else if(type==='range'){
     const min=val.min??0,max=val.max??30,step=val.step??1;
     const disp=val.type==='pct'?fmtPct(v):v;
     inner=`<div class="fld-row">${lab}<span class="field-num" id="rg-${key}">${disp}</span></div>
-      <input type="range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${v}" class="w-full">`;
+      <input id="${fid}" type="range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${v}" class="w-full" aria-label="${label}">`;
   } else if(type==='pct'){
     inner=`<div class="fld-row">${lab}<span class="field-num" id="pv-${key}">${fmtRate(v)}</span></div>
-      <input type="number" data-k="${key}" step="${val.step||0.0005}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+      <input id="${fid}" type="number" data-k="${key}" step="${val.step||0.0005}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
   } else if(type==='cur'){
     inner=`<div class="fld-row">${lab}<span class="field-num" id="pv-${key}">${fmt$(v)}</span></div>
-      <input type="number" data-k="${key}" step="${val.step||100}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+      <input id="${fid}" type="number" data-k="${key}" step="${val.step||100}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
   } else if(type==='int'){
-    inner=`${lab}<input type="number" data-k="${key}" step="1" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+    inner=`${lab}<input id="${fid}" type="number" data-k="${key}" step="1" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
   } else {
-    inner=`${lab}<input type="text" data-k="${key}" value="${v??''}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">`;
+    inner=`${lab}<input id="${fid}" type="text" data-k="${key}" value="${v??''}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">`;
   }
   wrap.innerHTML=inner;
   return wrap;
@@ -563,7 +601,17 @@ async function calculate(){
   $('#calc-status').innerHTML='<span class="spin"></span>';
   try{
     const d=await api('/api/calculate',INPUTS);
-    if(d.error){$('#calc-status').innerHTML='<span class="neg text-xs">⚠ '+d.error+'</span>';return;}
+    $$('.input-err').forEach(el=>el.classList.remove('input-err'));
+    if(d.error){
+      $('#calc-status').innerHTML='<span class="neg text-xs">⚠ Check inputs</span>';
+      $('#err-banner').classList.remove('hidden');
+      $('#err-banner').textContent='⚠ '+d.error+' — results below are from the last valid inputs.';
+      (d.fields||[]).forEach(f=>{const el=document.querySelector(`[data-k="${f.key}"]`);if(el)el.classList.add('input-err');});
+      $$('[data-panel]').forEach(p=>p.classList.add('stale-results'));
+      return;
+    }
+    $('#err-banner').classList.add('hidden');
+    $$('[data-panel]').forEach(p=>p.classList.remove('stale-results'));
     prevKpis=RESULT?RESULT.kpis:{}; RESULT=d;
     $('#calc-status').innerHTML='<span class="text-xs text-gray-400">Updated</span>';
     render();
@@ -726,7 +774,7 @@ function tabCashflow(){
   chart('ch-atcf',{type:'bar',data:{labels:YRS,datasets:[
     {label:'After-Tax CF',data:Y.map(y=>y.after_tax_cf/div),backgroundColor:Y.map(y=>y.after_tax_cf>=0?C.pos:C.neg)},
     {type:'line',label:'Net Taxable Rental',data:Y.map(y=>y.net_taxable/div),borderColor:C.navy,borderDash:[5,4],pointRadius:0,tension:.2},
-    {type:'line',label:'NG Saving',data:Y.map(y=>y.ng_saving/div),borderColor:C.gold,pointRadius:0,tension:.2},
+    {type:'line',label:'Tax effect (+saved / −paid)',data:Y.map(y=>y.ng_saving/div),borderColor:C.gold,pointRadius:0,tension:.2},
   ]},options:lineOpts()});
   // Debt coverage: DSCR / ICR / stressed DSCR with the 1.0 survival line.
   chart('ch-coverage',{type:'line',data:{labels:YRS,datasets:[
@@ -737,16 +785,16 @@ function tabCashflow(){
   ]},options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{font:{size:10}}},
     tooltip:{mode:'index',intersect:false,callbacks:{title:i=>'Year '+i[0].label,label:c=>'  '+c.dataset.label+': '+(c.raw==null?'—':c.raw.toFixed(2)+'×')}}},
     hover:{mode:'index',intersect:false},
-    scales:{x:{grid:{display:false},ticks:{maxTicksLimit:12}},y:{grid:{color:'#eef2f7'},ticks:{callback:v=>v.toFixed(1)+'×'}}}}});
+    scales:{x:{grid:{display:false},ticks:{maxTicksLimit:12}},y:{grid:{color:'#eef2f7'},min:0,max:3,ticks:{callback:v=>v.toFixed(1)+'×'}}}}});
 
-  const cols=['Year','Cal Yr','Eff. Rental','Expenses','NOI','Cap Rate','Interest','DSCR','Net Taxable','NG Saving','After-Tax CF','Prop Value','Loan Bal','Equity','LVR','Usable Eq'];
+  const cols=['Year','Cal Yr','Eff. Rental','Expenses','NOI','Cap Rate','Interest','DSCR','Net Taxable','Tax Effect','After-Tax CF','Prop Value','Loan Bal','Equity','LVR','Usable Eq'];
   let h='<thead><tr>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr></thead><tbody>';
   Y.forEach(y=>{
     const lc=y.lvr>0.8?'lvr-red':y.lvr>0.6?'lvr-amber':'lvr-green';
     const dc=y.dscr==null?'':(y.dscr>=1?'pos':'');
     h+=`<tr data-yr="${y.year}" class="cf-row"><td>${y.year}</td><td>${y.calendar_year}</td><td>${fmt$(y.effective_rental)}</td><td>${fmt$(y.cash_expenses)}</td>
       <td>${fmt$(y.noi)}</td><td>${fmtPct(y.cap_rate)}</td><td>${fmt$(y.interest)}</td><td class="${dc}">${y.dscr==null?'—':y.dscr.toFixed(2)+'×'}</td>
-      <td class="${clsNum(y.net_taxable)}">${fmt$(y.net_taxable)}</td><td class="pos">${fmt$(y.ng_saving)}</td>
+      <td class="${clsNum(y.net_taxable)}">${fmt$(y.net_taxable)}</td><td class="${y.ng_saving>=0?'pos':'neg'}">${fmt$(y.ng_saving)}</td>
       <td class="${clsNum(y.after_tax_cf)}">${fmt$(y.after_tax_cf)}</td><td>${fmt$(y.property_value)}</td><td>${fmt$(y.loan_balance)}</td>
       <td>${fmt$(y.equity)}</td><td class="${lc}">${fmtPct(y.lvr,0)}</td><td>${fmt$(y.usable_equity)}</td></tr>`;
   });
@@ -965,7 +1013,7 @@ async function tabDeep(){
     {label:'Cumulative Interest',data:Y.map(y=>y.cum_interest),backgroundColor:PAL.terra}]},
     options:{plugins:{legend:{position:'bottom',labels:{font:{size:10}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt$(c.raw)}}},scales:{x:{stacked:false,ticks:{font:{size:9}}},y:{ticks:{callback:v=>fmtK(v)}}}}});
   const last=Y[RESULT.meta.sale_year-1];
-  $('#leverage-note').innerHTML=`For every $1 of interest paid, you built <b class="pos">$${(last.equity/(last.cum_interest||1)).toFixed(2)}</b> of equity by Yr ${last.year}.`;
+  $('#leverage-note').innerHTML=`For every $1 of interest paid, you built <b class="pos">$${(Math.max(0,last.equity-RESULT.kpis.deposit)/(last.cum_interest||1)).toFixed(2)}</b> of equity by Yr ${last.year} (deposit excluded — contributed, not built).`;
 
   chart('ch-yield',{type:'line',data:{labels:YRS,datasets:[
     {label:'Gross Yield',data:Y.map(y=>y.gross_yield*100),borderColor:C.teal,tension:.3,pointRadius:0},
@@ -986,9 +1034,10 @@ function drawHeat(t,d){
   const color=v=>{const n=(v-lo)/((hi-lo)||1);
     if(n<0.5){const x=n*2;return `rgb(${192+ (255-192)*x},${57+(255-57)*x},${43+(255-43)*x})`;}
     const x=(n-0.5)*2;return `rgb(${255-(255-30)*x},${255-(255-122)*x},${255-(255-62)*x})`;};
-  const fmtV=t===2||t===3?(v=>(v<0?'-$':'$')+Math.abs(Math.round(v))):(v=>'$'+Math.round(v/1000)+'k');
+  const fmtV=d.title.includes('IRR')?(v=>v.toFixed(1)+'%')
+    :(t===2||t===3?(v=>(v<0?'-$':'$')+Math.abs(Math.round(v))):(v=>'$'+Math.round(v/1000)+'k'));
   const isPct=k=>k.includes('rate')||k.includes('pct')||k.includes('growth');
-  const lab=(k,v)=>isPct(k)?fmtPct(v,0):(k==='weekly_rent'?'$'+v:v);
+  const lab=(k,v)=>isPct(k)?((v*100)%1?fmtPct(v,1):fmtPct(v,0)):(k==='weekly_rent'?'$'+v:v);
   let h=`<table class="heat" style="width:100%"><tr><th>${d.v1_name.replace(/_/g,' ')}\\${d.v2_name.replace(/_/g,' ')}</th>`;
   d.v2_values.forEach(v=>h+=`<th>${lab(d.v2_name,v)}</th>`); h+='</tr>';
   d.matrix.forEach((row,i)=>{h+=`<tr><th>${lab(d.v1_name,d.v1_values[i])}</th>`;
@@ -1147,6 +1196,28 @@ function drawer(open){
 $('#menuBtn').onclick=()=>drawer(!_sidebar.classList.contains('open'));
 $('#menuBtn2').onclick=()=>drawer(!_sidebar.classList.contains('open'));
 $('#drawerBack').onclick=()=>drawer(false);
+$('#drawerClose').onclick=()=>drawer(false);
+// FAB reads "Close" while the drawer is open; hides near the top of the page where
+// the header button is already visible (review: two identical buttons at once)
+const _origDrawer=drawer;
+drawer=function(open){
+  _origDrawer(open);
+  $('#menuBtn').textContent=open?'✕ Close':'⚙ Inputs';
+  fabVis();
+};
+function fabVis(){
+  if(!window.matchMedia('(max-width:900px)').matches){$('#menuBtn').style.display='';return;}
+  const open=_sidebar.classList.contains('open');
+  const scrolled=(document.querySelector('main').scrollTop||0)>140;
+  $('#menuBtn').style.display=(open||scrolled)?'flex':'none';
+}
+window.addEventListener('resize',fabVis);
+document.querySelector('main').addEventListener('scroll',fabVis,{passive:true});
+fabVis();
+$('#kpiMore').onclick=()=>{
+  const s=$('#kpi-strip');s.classList.toggle('kpi-collapsed');
+  $('#kpiMore').textContent=s.classList.contains('kpi-collapsed')?'Show all KPIs ▾':'Show fewer ▴';
+};
 
 $('#tabnav').addEventListener('click',e=>{
   const b=e.target.closest('.tab-btn'); if(!b)return;
@@ -1164,9 +1235,13 @@ document.body.addEventListener('click',e=>{
 $('#sell-slider')&&($('#sell-slider').addEventListener('input',renderSellSlider));
 document.addEventListener('input',e=>{if(e.target.id==='sell-slider')renderSellSlider();if(e.target.id==='split-slider')drawSplit();});
 
-$('#resetBtn').onclick=async()=>{const r=await fetch('/api/defaults');const d=await r.json();INPUTS={...d.defaults};buildSidebar();calculate();};
+$('#resetBtn').onclick=async()=>{
+  if(!confirm('Reset every input to the defaults? Your current scenario will be lost unless saved.'))return;
+  const r=await fetch('/api/defaults');const d=await r.json();INPUTS={...d.defaults};buildSidebar();calculate();};
 $('#shareBtn').onclick=()=>{const enc=btoa(JSON.stringify(INPUTS));const url=location.origin+location.pathname+'#'+enc;
-  navigator.clipboard.writeText(url);$('#shareBtn').textContent='✓ Copied';setTimeout(()=>$('#shareBtn').textContent='🔗 Share',1500);};
+  navigator.clipboard.writeText(url);$('#shareBtn').textContent='✓ Copied';setTimeout(()=>$('#shareBtn').textContent='🔗 Share',1500);
+  if(!localStorage.getItem('aupa_share_note')){localStorage.setItem('aupa_share_note','1');
+    alert('Link copied. Heads up: the link itself encodes your inputs (incomes, address, prices) — anyone holding it can read them. It never touches the server, but only share it with people you trust.');}};
 // ─── Scenarios: private browser localStorage on the public site, disk API locally ───
 let PUBLIC_MODE=false;
 function lsScen(){try{return JSON.parse(localStorage.getItem('aupa_scenarios')||'{}');}catch(e){return {};}}
@@ -1212,13 +1287,15 @@ $('#scenDel').onclick=async()=>{
 };
 $('#xlsxBtn').onclick=async()=>{$('#xlsxBtn').innerHTML='<span class="spin"></span>';
   const r=await fetch('/api/export_xlsx',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(INPUTS)});
-  const blob=await r.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='property_model.xlsx';a.click();
-  $('#xlsxBtn').textContent='⬇ XLSX';};
+  $('#xlsxBtn').textContent='⬇ XLSX';
+  if((r.headers.get('Content-Type')||'').includes('json')){const d=await r.json();alert('Cannot export: '+d.error);return;}
+  const blob=await r.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='property_model.xlsx';a.click();};
 
 $('#pdfBtn').onclick=async()=>{$('#pdfBtn').innerHTML='<span class="spin"></span>';
   const r=await fetch('/api/export_pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(INPUTS)});
-  const blob=await r.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='property_report.pdf';a.click();
-  $('#pdfBtn').textContent='⬇ PDF';};
+  $('#pdfBtn').textContent='⬇ PDF';
+  if((r.headers.get('Content-Type')||'').includes('json')){const d=await r.json();alert('Cannot export: '+d.error);return;}
+  const blob=await r.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='property_report.pdf';a.click();};
 
 // ═══════════════════════ INIT ═══════════════════════
 async function fetchDefaultsWithWakeup(){

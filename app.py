@@ -230,7 +230,7 @@ DEFAULTS = {
     "div40_life_years": 8,
     "div40_method": "Prime Cost",
     "qs_report_available": True,
-    "second_hand_property": False,
+    "second_hand_property": True,   # established purchase: Div 40 restricted (s.40-27)
     # Investor 1
     "inv1_name": "Investor 1",
     "inv1_other_income": 120000,
@@ -269,7 +269,7 @@ DEFAULTS = {
     "exit_yield_premium": 0.0,                 # +/- vs assumed cap rate (compression/expansion)
     "benchmark_return": 0.075,                 # liquid alternative (ETF/super)
     "benchmark_dist_yield": 0.02,              # distribution part of the return, taxed annually
-    "benchmark_contrib_mode": "lump_deposit",  # lump_deposit | match_cashflows
+    "benchmark_contrib_mode": "match_cashflows",  # index investor also funds the holding costs
     "market_value_at_purchase": 0,             # 0 = use purchase price (no instant equity)
     "land_value": 0,                           # 0 = unknown; drives land-to-asset ratio
     # Portfolio
@@ -656,13 +656,13 @@ def lmi_estimate(lvr, loan_amount):
     if lvr <= 0.80:
         return 0.0
     if lvr <= 0.85:
-        rate = 0.0046
+        rate = 0.012
     elif lvr <= 0.90:
-        rate = 0.0118
+        rate = 0.022
     elif lvr <= 0.95:
-        rate = 0.0231
+        rate = 0.045
     else:
-        rate = 0.03
+        rate = 0.055
     return round(loan_amount * rate, 2)
 
 
@@ -1392,12 +1392,16 @@ class AssetProjection:
                                     "weekly_rent_uplift": 0,
                                     "div43_capex": cap_imp * (1 - d40_pct),
                                     "div40_capex": cap_imp * d40_pct})
+        # A brand-new build always gets its (new) plant regardless of the flag —
+        # the s.40-27 second-hand restriction only exists for previously-used assets.
+        second_hand_eff = (bool(inp.get("second_hand_property", True))
+                           and inp.get("new_or_established") != "New")
         self.depr = depreciation_schedule(float(inp["construction_cost"]),
                                           float(inp["div43_rate"]),
                                           float(inp["plant_equipment_value"]),
                                           int(inp["div40_life_years"]),
                                           inp["div40_method"],
-                                          bool(inp.get("second_hand_property", False)),
+                                          second_hand_eff,
                                           bool(inp.get("qs_report_available", True)),
                                           reno_events=reno_events_all or None)
 
@@ -1434,6 +1438,8 @@ class AssetProjection:
         force_old = bool(inp.get("_force_old_regime", False))
         med1 = float(inp["inv1_medicare_rate"])
         med2 = float(inp["inv2_medicare_rate"])
+        ph1, ph2 = bool(inp["inv1_private_health"]), bool(inp["inv2_private_health"])
+        hecs1, hecs2 = bool(inp["inv1_hecs_debt"]), bool(inp["inv2_hecs_debt"])
         income_growth = float(inp.get("income_growth_rate", 0))
 
         # Reno levers: value/rent uplift and capex outflow from the reno year.
@@ -1486,22 +1492,40 @@ class AssetProjection:
             quarantined = (struct_quarantines or ng_reform_quarantine) and not force_old
 
             loss_absorbed = 0.0
+            def _exact_saving(salary, share_amt, ph, hecs, med):
+                # tax(salary) - tax(salary + property result): the true benefit/cost,
+                # correct even when the amount straddles a bracket boundary (a flat
+                # marginal rate misprices those years — external review finding #1).
+                without = income_tax(salary, ph, hecs, med, year=row_cal_year)["total"]
+                with_ = income_tax(salary + share_amt, ph, hecs, med, year=row_cal_year)["total"]
+                return round(without - with_, 2)
+
+            sal1, sal2 = inv1_income * ig, inv2_income * ig
             if not quarantined:
-                # Losses offset each owner's other income at their (year-aware) marginal rate.
-                ng1 = negative_gearing_saving(inv1_net, mtr1)["saving"]
-                ng2 = negative_gearing_saving(inv2_net, mtr2)["saving"]
+                if mtr_override:
+                    ng1 = negative_gearing_saving(inv1_net, mtr1)["saving"]
+                    ng2 = negative_gearing_saving(inv2_net, mtr2)["saving"]
+                else:
+                    ng1 = _exact_saving(sal1, inv1_net, ph1, hecs1, med1)
+                    ng2 = _exact_saving(sal2, inv2_net, ph2, hecs2, med2)
                 ng_total = ng1 + ng2
             else:
-                # Quarantine losses (carry forward); tax positive income at the structure rate
-                # (SMSF 15% / company flat / else beneficiary/marginal blend).
-                rate = struct_rate if struct_rate is not None else (mtr1 * inv1_share + mtr2 * inv2_share)
+                # Quarantine losses (carry forward); tax any positive income at the
+                # structure's flat rate, or exactly at beneficiary brackets for trusts.
                 if net_taxable < 0:
                     carried_loss += -net_taxable
                     ng_total = 0.0
                 else:
                     loss_absorbed = min(carried_loss, net_taxable)
                     carried_loss -= loss_absorbed
-                    ng_total = -((net_taxable - loss_absorbed) * rate)
+                    dist = net_taxable - loss_absorbed
+                    if struct_rate is not None:
+                        ng_total = -(dist * struct_rate)
+                    elif mtr_override:
+                        ng_total = -(dist * (mtr1 * inv1_share + mtr2 * inv2_share))
+                    else:
+                        ng_total = (_exact_saving(sal1, dist * inv1_share, ph1, hecs1, med1)
+                                    + _exact_saving(sal2, dist * inv2_share, ph2, hecs2, med2))
                 ng1 = ng_total * inv1_share
                 ng2 = ng_total * inv2_share
 
@@ -1745,12 +1769,15 @@ class PropertyModel:
         # break-even year (cum atcf positive)
         breakeven = next((yo["year"] for yo in years_out if yo["cum_atcf"] > 0), None)
 
-        total_wealth_sale = sy["equity"] + sy["cum_atcf"] + cgt_combined["after_tax_cg"]
+        # Realized wealth if sold in the target year: what actually lands in the bank
+        # (net sale proceeds after loan/taxes) plus cashflow banked along the way.
+        # The previous equity + cumCF + gain sum double-counted the gross gain.
+        total_wealth_sale = net_sale_proceeds + sy["cum_atcf"]
         total_return = cgt_combined["after_tax_cg"] + sy["cum_atcf"]
         roi = total_return / cash_invested if cash_invested else 0
         annualised = ((1 + roi) ** (1 / sale_year) - 1) if roi > -1 else 0
 
-        initial_equity = deposit
+        initial_equity = cash_invested   # the honest base: all cash in, not just deposit
         final_equity = sy["equity"]
         equity_cagr = (final_equity / initial_equity) ** (1 / sale_year) - 1 if initial_equity > 0 else 0
 
@@ -2307,13 +2334,19 @@ class PortfolioModel:
                 if 0 <= li < a["sale_year"]:
                     row = a["res"]["years"][li]
                     lrow = a["res"]["loan"][li]
-                    pv += row["property_value"]
-                    debt += row["loan_balance"]
+                    selling_now = li == a["sale_year"] - 1
+                    if not selling_now:
+                        # a sold asset settles at year end: its value/debt leave the
+                        # balance sheet — its terminal worth arrives as sale proceeds
+                        # (previously BOTH were counted: review finding #3, ~$202k high)
+                        pv += row["property_value"]
+                        debt += row["loan_balance"]
                     gross_rent += row["effective_rental"]
                     noi += row["effective_rental"] - row["cash_expenses"]
                     interest += row["interest"]
                     principal += lrow["principal_paid"]
-                    usable += row["usable_equity"]
+                    if not selling_now:
+                        usable += row["usable_equity"]
                     pre_tax += row["pre_tax_cf"]
                     pooled["inv1"] += row["net_taxable"] * a["inv1_share"]
                     pooled["inv2"] += row["net_taxable"] * a["inv2_share"]
@@ -2364,7 +2397,13 @@ class PortfolioModel:
             serv = serviceability_check(debt, avg_rate, gross_rent, pcfg, years_elapsed=t)
             wealth = equity + cum_operating + cum_sales
 
-            dated_cf.append((float(t), net_cf))
+            # acquisition cash goes out at the START of the year (t); the year's
+            # operating result and any sale proceeds land at its END (t+1) — matching
+            # the single-property convention (outlay at 0, first cashflow at 1).
+            if acq_cash:
+                dated_cf.append((float(t), -acq_cash))
+            if operating_atcf or sale_proceeds:
+                dated_cf.append((float(t) + 1.0, operating_atcf + sale_proceeds))
             income_total += operating_atcf
             peak_lvr = max(peak_lvr, lvr)
             peak_debt = max(peak_debt, debt)
@@ -2827,9 +2866,11 @@ def buy_vs_rent(inp):
         if i == sale_year - 1:
             pw -= max(0.0, portfolio - cost_base) * 0.5 * mtr   # exit CGT, 50% discount
         invest_curve.append(round(pw, 2))
-        bw = y["equity"] + y["cum_atcf"]
         if i == sale_year - 1:
-            bw += m["cgt"]["combined"]["after_tax_cg"]
+            # realized: net sale proceeds (after loan, selling costs and CGT) + banked CF
+            bw = m["portfolio"]["net_sale_proceeds"] + y["cum_atcf"]
+        else:
+            bw = y["equity"] + y["cum_atcf"]   # paper wealth while still holding
         buy_curve.append(round(bw, 2))
 
     crossover = next((i + 1 for i in range(sale_year) if buy_curve[i] > invest_curve[i]), None)
@@ -2952,7 +2993,7 @@ def sensitivity_table(base_inputs, table_id):
     tables = {
         1: {"v1": ("capital_growth_rate", [0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09]),
             "v2": ("interest_rate", [0.04, 0.05, 0.06, 0.065, 0.07, 0.08, 0.09]),
-            "metric": "after_tax_cg", "title": "10yr After-Tax Capital Gain"},
+            "metric": "irr", "title": "10-Year IRR (%)"},
         2: {"v1": ("weekly_rent", [350, 450, 550, 600, 650, 700, 800]),
             "v2": ("interest_rate", [0.04, 0.05, 0.06, 0.065, 0.07, 0.08, 0.09]),
             "metric": "yr1_atcf_weekly", "title": "Yr1 Weekly After-Tax Cashflow"},
@@ -2999,16 +3040,23 @@ def validate_inputs(inp):
     engine calls (Monte Carlo draws, stress overrides) stay permissive.
     """
     errors = []
+
+    def human(key):
+        return key.replace("inv1_", "investor 1 ").replace("inv2_", "investor 2 ").replace("_", " ")
+
     for key, rule in VALIDATION.items():
         if key not in inp or inp[key] in (None, ""):
             continue
         try:
             v = float(inp[key])
         except (TypeError, ValueError):
-            errors.append(f"{key}: must be a number")
+            errors.append({"key": key, "msg": f"{human(key)} must be a number"})
             continue
         if not (rule["min"] <= v <= rule["max"]):
-            errors.append(f"{key}: must be between {rule['min']} and {rule['max']}")
+            lo, hi = rule["min"], rule["max"]
+            fmt = ((lambda x: f"{x*100:g}%") if rule.get("type") == "pct"
+                   else (lambda x: f"{x:,.0f}" if abs(x) >= 1000 else f"{x:g}"))
+            errors.append({"key": key, "msg": f"{human(key)} must be between {fmt(lo)} and {fmt(hi)}"})
 
     def num(key, default=0):
         try:
@@ -3019,17 +3067,17 @@ def validate_inputs(inp):
     # Cross-field rules
     if "io_period_years" in inp or "loan_term_years" in inp:
         if num("io_period_years", DEFAULTS["io_period_years"]) > num("loan_term_years", DEFAULTS["loan_term_years"]):
-            errors.append("io_period_years: IO period cannot exceed the loan term")
+            errors.append({"key": "io_period_years", "msg": "IO period cannot exceed the loan term"})
     if "fixed_rate_years" in inp and num("fixed_rate_years") > num("loan_term_years", DEFAULTS["loan_term_years"]):
-        errors.append("fixed_rate_years: fixed period cannot exceed the loan term")
+        errors.append({"key": "fixed_rate_years", "msg": "fixed period cannot exceed the loan term"})
     if "target_sale_year" in inp and "hold_period_years" in inp \
             and num("target_sale_year") > 30:
-        errors.append("target_sale_year: must be within the 30-year projection")
+        errors.append({"key": "target_sale_year", "msg": "sale year must be within the 30-year projection"})
     return errors
 
 
 def _validation_error(errors):
-    return jsonify({"error": "Invalid input — " + "; ".join(errors[:5]),
+    return jsonify({"error": "Invalid input — " + "; ".join(e["msg"] for e in errors[:5]),
                     "fields": errors}), 200
 
 
@@ -3151,7 +3199,8 @@ def api_portfolio():
         for i, p in enumerate(body.get("properties", []) or []):
             errs = validate_inputs(p)
             if errs:
-                return _validation_error([f"property {i + 1} — {e}" for e in errs])
+                return _validation_error([{"key": e["key"], "msg": f"property {i + 1} — {e['msg']}"}
+                                          for e in errs])
         return jsonify(PortfolioModel(body).run())
     except Exception as e:
         return jsonify({"error": f"Portfolio error: {e}"}), 200
@@ -3199,7 +3248,8 @@ def api_portfolio_montecarlo():
         for i, p in enumerate(body.get("properties", []) or []):
             errs = validate_inputs(p)
             if errs:
-                return _validation_error([f"property {i + 1} — {e}" for e in errs])
+                return _validation_error([{"key": e["key"], "msg": f"property {i + 1} — {e['msg']}"}
+                                          for e in errs])
         if not _sim_slots.acquire(blocking=False):
             return jsonify({"error": "A simulation is already running — try again in a few seconds."}), 200
         try:
@@ -3939,14 +3989,15 @@ def build_pdf(inp, result):
                         kilo(y["after_tax_cf"]), kilo(y["property_value"]),
                         kilo(y["loan_balance"]), kilo(y["equity"]), pct(y["lvr"], 0)])
     story.append(open_table(
-        ["Yr", "Rent", "Expense", "NOI", "DSCR", "Interest", "Taxable", "NG",
+        ["Yr", "Rent", "Expense", "NOI", "DSCR", "Interest", "Taxable", "Tax fx",
          "ATCF", "Value", "Loan", "Equity", "LVR"],
         cf_rows,
         [0.7 * cm, 1.45 * cm, 1.45 * cm, 1.35 * cm, 1.15 * cm, 1.4 * cm, 1.5 * cm, 1.35 * cm,
          1.5 * cm, 1.55 * cm, 1.55 * cm, 1.55 * cm, 0.9 * cm]))
     story.append(Paragraph(
         "Figures rounded to the nearest $1k for readability - the Excel export carries exact "
-        "values. ATCF = after-tax cashflow; NG = negative-gearing tax benefit.", st["note"]))
+        "values. ATCF = after-tax cashflow; Tax fx = tax saved (positive) or paid (negative) "
+        "on the rental result.", st["note"]))
     story.append(PageBreak())
 
     # ── page 7: tax analysis ──
@@ -4026,6 +4077,9 @@ def build_pdf(inp, result):
     # ── page 9: risk ──
     story += section("Risk Analysis", "Survival before returns")
     story.append(Paragraph("Stress Tests", st["h2"]))
+    story.append(Paragraph(
+        "Pass criteria: after-tax holding cost stays within $1,000/week AND equity remains "
+        "positive after the shock (including the value haircut where applicable).", st["note"]))
     chip_row = []
     for v in stress.values():
         okc = GOOD if v["pass"] else BAD
