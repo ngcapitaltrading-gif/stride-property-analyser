@@ -836,7 +836,7 @@ function tabOverview(){
   const sg=[['Purchase Price',fmt$(k.purchase_price)],['Stamp Duty',fmt$(a.stamp_duty)],['LMI',fmt$(a.lmi)],['Total Acq Cost',fmt$(k.total_acquisition_cost)],
     ['Cash Invested',fmt$(k.cash_invested)],['Loan Amount',fmt$(k.loan_amount)],['Annual Interest Y1',fmt$(k.annual_interest_y1)],['Net Taxable Y1',fmt$(k.net_taxable_y1)],
     ['Sale Price',fmt$(k.sale_price)],['After-Tax Cap Gain',fmt$(k.after_tax_cg)],['Total Return',fmt$(k.total_return)],['ROI',fmtPct(k.roi)],
-    ['IRR',k.irr!=null?fmtPct(k.irr):'—'],['NPV @7%',fmt$(k.npv7)],['Break-even Yr',k.breakeven_year||'>30'],['Equity CAGR',fmtPct(k.equity_cagr)]];
+    ['IRR',k.irr!=null?fmtPct(k.irr):'—'],['NPV @7%',fmt$(k.npv7)],['Cashflow Break-even',k.breakeven_year?'Yr '+k.breakeven_year:'>30 (growth play)'],['Equity CAGR',fmtPct(k.equity_cagr)]];
   $('#summary-grid').innerHTML=sg.map(([l,v])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
 
   // Smart-money returns & valuation rigour
@@ -1109,7 +1109,7 @@ async function tabDeep(){
     {label:'NPV',data:npvs,borderColor:C.navy,tension:.2,pointRadius:0,fill:true,backgroundColor:'rgba(13,27,42,.08)'}]},
     options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'NPV: '+fmt$(c.raw)}}},scales:{y:{ticks:{callback:v=>fmtK(v)}}}}});
   const P=RESULT.portfolio;
-  $('#npv-cards').innerHTML=[['IRR',P.irr!=null?fmtPct(P.irr):'—'],['NPV @5%',fmt$(P.npv5)],['NPV @7%',fmt$(P.npv7)],['NPV @10%',fmt$(P.npv10)],['Break-even',P.breakeven_year||'>30'],['Equity CAGR',fmtPct(P.equity_cagr)]]
+  $('#npv-cards').innerHTML=[['IRR',P.irr!=null?fmtPct(P.irr):'—'],['NPV @5%',fmt$(P.npv5)],['NPV @7%',fmt$(P.npv7)],['NPV @10%',fmt$(P.npv10)],['Cashflow Break-even',P.breakeven_year?'Yr '+P.breakeven_year:'>30 (growth play)'],['Equity CAGR',fmtPct(P.equity_cagr)]]
     .map(([l,v])=>`<div class="text-center border rounded p-1.5" style="border-color:var(--border)"><div class="text-[10px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
 
   const Y=RESULT.years;
