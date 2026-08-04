@@ -306,6 +306,7 @@ VALIDATION = {
     "capital_improvements": {"min": 0, "max": 2000000, "step": 1000, "type": "currency"},
     "capital_div40_pct": {"min": 0.0, "max": 1.0, "step": 0.05, "type": "pct"},
     "other_borrowing_costs": {"min": 0, "max": 50000, "step": 100, "type": "currency"},
+    "loan_establishment": {"min": 0, "max": 20000, "step": 50, "type": "currency"},
     "fixed_rate_years":  {"min": 0, "max": 10, "step": 1, "type": "int"},
     "fixed_rate":        {"min": 0.01, "max": 0.15, "step": 0.0005, "type": "pct"},
     "rate_spike_year":   {"min": 0, "max": 30, "step": 1, "type": "int"},
@@ -865,11 +866,10 @@ def rental_income_schedule(weekly_rent, occupancy_rate, other_income, rent_growt
 
 def expense_schedule(inp, rental_sched, inflation, years=30):
     sched = []
-    # Repairs vs capital: when the split is provided, "repairs" is the deductible
-    # expense line (capital_improvements are routed to depreciation/cost base in
-    # AssetProjection). Else fall back to the legacy single repairs_maintenance line.
-    repairs_line = (float(inp.get("repairs", 0)) if (float(inp.get("repairs", 0)) > 0
-                    or float(inp.get("capital_improvements", 0)) > 0)
+    # "repairs" (when set) overrides the standard repairs_maintenance line;
+    # capital_improvements are independent — routed to depreciation/cost base in
+    # AssetProjection and never suppress the deductible repairs line.
+    repairs_line = (float(inp.get("repairs", 0)) if float(inp.get("repairs", 0)) > 0
                     else float(inp.get("repairs_maintenance", 0)))
     base_lines = ["council_rates", "water_rates", "landlord_insurance",
                   "body_corporate", "land_tax",
@@ -4140,6 +4140,31 @@ def build_pdf(inp, result):
         f"Buying reaches {money(bvr['buy_terminal'])} vs {money(bvr['rent_terminal'])} from "
         f"investing the same cash in a {pct(bvr['benchmark_return'])} index, both after tax."
         + cross))
+    story.append(Spacer(1, 0.35 * cm))
+    story.append(Paragraph("Glossary", st["h2"]))
+    story.append(open_table(
+        ["Term", "Meaning"],
+        [["IRR", "Internal rate of return — the annualised return on every dollar in and out, "
+                 "including the sale. The single best like-for-like return figure."],
+         ["Equity multiple (MOIC)", "Total cash you get out divided by total cash you put in. "
+                 "2.0x means every dollar invested came back twice."],
+         ["DSCR", "Debt service cover ratio — net rent divided by loan payments. Below 1.0 the "
+                 "rent doesn't cover the loan and salary funds the gap."],
+         ["ICR", "Interest cover ratio — net rent divided by interest only."],
+         ["LVR", "Loan-to-value ratio — the loan as a share of the property value."],
+         ["Gross / net yield", "Annual rent as a share of the price, before / after running costs."],
+         ["Yield on cost", "Net rent divided by the all-in cost including stamp duty and fees."],
+         ["Negative gearing", "When deductible costs exceed rent; the loss reduces tax on salary "
+                 "(from 2027-28, new purchases store the loss for use at sale instead)."],
+         ["Div 43 / Div 40", "Building depreciation (construction cost, 2.5%/yr for 40 years) / "
+                 "fixtures depreciation (not claimable on second-hand purchases)."],
+         ["WDV", "Written-down value — what remains of an asset's value still to depreciate."],
+         ["Exit cap rate", "The rental yield a future buyer would price the property at; used to "
+                 "sanity-check the sale price instead of pure growth compounding."],
+         ["Yield shift", "Assumed change in that exit yield — compression lifts the sale price, "
+                 "expansion cuts it."],
+         ["Terminal value", "The modelled sale price at the end of the hold."]],
+        [3.6 * cm, 13.8 * cm], aligns=["L", "L"]))
     story.append(Spacer(1, 0.35 * cm))
     story.append(Paragraph("Disclaimer &amp; basis of preparation", st["h2"]))
     story.append(Paragraph(

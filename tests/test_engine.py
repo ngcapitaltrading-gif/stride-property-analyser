@@ -1453,3 +1453,41 @@ def test_review_sensitivity_table1_is_irr():
     # values vary ACROSS the interest-rate axis now (the old CG grid did not)
     row = d["matrix"][3]
     assert max(row) - min(row) > 0.1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  COMPLEXITY REVIEW ("Is it too complicated?") — specific-problems fixes
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_complexity_capital_only_keeps_repairs_deductible():
+    # Entering capital improvements alone must NOT silently zero the standard
+    # repairs line (the UI now shows a single Repairs & Maintenance field).
+    base = app.PropertyModel({}).run()
+    cap = app.PropertyModel({"capital_improvements": 40_000}).run()
+    assert (cap["expenses"][0]["repairs_maintenance"]
+            == pytest.approx(base["expenses"][0]["repairs_maintenance"], abs=0.01))
+
+
+def test_complexity_repairs_override_still_wins():
+    r = app.PropertyModel({"repairs": 1_500, "capital_improvements": 40_000}).run()
+    assert r["expenses"][0]["repairs_maintenance"] == pytest.approx(1_500.0, abs=0.01)
+
+
+def test_complexity_loan_establishment_is_a_real_input():
+    # The $800 default is no longer hidden: it validates and moves the deduction.
+    assert "loan_establishment" in app.VALIDATION
+    on = app.PropertyModel({}).run()
+    off = app.PropertyModel({"loan_establishment": 0}).run()
+    diff = on["tax_detail"]["borrowing_cost_y1"] - off["tax_detail"]["borrowing_cost_y1"]
+    assert diff == pytest.approx(800 / 5, abs=0.5)
+
+
+def test_complexity_pdf_has_glossary(client):
+    resp = client.post("/api/export_pdf", json={})
+    assert resp.status_code == 200
+    from io import BytesIO
+    from pypdf import PdfReader
+    txt = "\n".join(p.extract_text() for p in PdfReader(BytesIO(resp.data)).pages)
+    assert "Glossary" in txt
+    assert "Internal rate of return" in txt
+    assert "Debt service cover ratio" in txt

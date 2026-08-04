@@ -147,6 +147,18 @@
     color:#fff;border:none;border-radius:8px;width:34px;height:34px;font-size:16px;cursor:pointer;
     align-items:center;justify-content:center;}
   #kpiMore{display:none;}
+  /* field hints (plain-English helper text under an input) */
+  .fld-hint{font-size:10px;color:#94a3b8;margin-top:2px;line-height:1.35;}
+  /* Quick mode: hide advanced fields/sections/tabs; four hero KPIs */
+  body.mode-quick .fld-adv,body.mode-quick .sec-adv,
+  body.mode-quick .adv-tab,body.mode-quick #kpiMore{display:none!important;}
+  body.mode-quick #kpi-strip{grid-template-columns:repeat(4,minmax(0,1fr));}
+  #modeBtn{background:var(--navy);color:#fff;}
+  /* glossary modal */
+  #gloss-overlay{position:fixed;inset:0;background:rgba(13,27,42,.55);z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;}
+  #gloss-box{background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:82vh;overflow-y:auto;padding:20px 22px;}
+  #gloss-box dt{font-weight:700;font-size:12.5px;color:var(--navy);margin-top:10px;}
+  #gloss-box dd{font-size:12px;color:#475569;line-height:1.45;margin:1px 0 0;}
   /* frozen first column on data tables (all sizes) */
   table.data th:first-child{position:sticky;left:0;z-index:3;}
   table.data td:first-child{position:sticky;left:0;background:#fff;z-index:1;}
@@ -197,7 +209,11 @@
       <div class="flex items-center justify-between mb-2 gap-2">
         <button id="menuBtn2" aria-label="Open inputs">⚙ Inputs</button>
         <div class="text-sm font-bold truncate" id="prop-title">—</div>
-        <div id="calc-status" class="text-xs text-gray-400 flex-shrink-0"></div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <button id="glossBtn" title="Glossary — what the terms mean" aria-label="Open glossary" class="text-xs border rounded-full px-2 py-0.5 text-gray-500" style="border-color:var(--border)">? Terms</button>
+          <button id="modeBtn" aria-label="Switch input mode" class="text-xs border rounded-full px-2.5 py-0.5 font-semibold" style="border-color:var(--border)"></button>
+          <div id="calc-status" class="text-xs text-gray-400"></div>
+        </div>
       </div>
       <div id="kpi-strip" class="grid grid-cols-5 gap-2 kpi-collapsed"></div>
       <button id="kpiMore">Show all KPIs ▾</button>
@@ -209,16 +225,19 @@
       <div class="flex gap-1 flex-wrap" id="tabnav">
         <button data-tab="overview" class="tab-btn active px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Overview</button>
         <button data-tab="cashflow" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Cashflow</button>
-        <button data-tab="tax" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Tax &amp; CGT</button>
-        <button data-tab="coown" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Co-Ownership</button>
-        <button data-tab="scenarios" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Scenarios</button>
-        <button data-tab="portfolio" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Portfolio</button>
+        <button data-tab="tax" class="tab-btn adv-tab px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Tax &amp; CGT</button>
+        <button data-tab="coown" class="tab-btn adv-tab px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Co-Ownership</button>
+        <button data-tab="scenarios" class="tab-btn adv-tab px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Scenarios</button>
+        <button data-tab="portfolio" class="tab-btn adv-tab px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Portfolio</button>
         <button data-tab="risk" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Risk &amp; Structure</button>
-        <button data-tab="deep" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Deep Analytics</button>
+        <button data-tab="deep" class="tab-btn adv-tab px-4 py-2 rounded-t-lg text-sm font-semibold border" style="border-color:var(--border)">Deep Analytics</button>
       </div>
     </div>
 
     <div class="p-4 space-y-4">
+      <div id="example-banner" class="hidden text-sm rounded-xl border px-4 py-3" style="background:#fdf6e3;border-color:#e8d9a0;color:#7a5c00">
+        <b>Example results.</b> These numbers are the built-in demo property, not advice — enter your own price, rent and state on the left (or tap ⚙ Inputs) to replace them.
+      </div>
       <div id="err-banner" class="hidden"></div>
       <!-- TAB CONTENTS -->
       <section data-panel="overview" class="space-y-4">
@@ -467,7 +486,9 @@ const SECTIONS=[
    ['io_period_years','IO Period (yrs)','int'],['offset_balance','Offset Balance','cur'],
    ['fixed_rate_years','Fixed Period (yrs)','int'],['fixed_rate','Fixed Rate','pct'],
    ['rate_spike_year','Rate Spike Year (0=off)','int'],['rate_spike_rate','Spike Rate','pct'],
-   ['deduct_borrowing_costs','Deduct Borrowing Costs (5yr)','bool'],['other_borrowing_costs','Other Borrowing Costs','cur']]},
+   ['deduct_borrowing_costs','Deduct Borrowing Costs (5yr)','bool'],
+   ['loan_establishment','Loan Establishment Fee','cur',null,'Bank loan setup fee — deducted over 5 years together with LMI'],
+   ['other_borrowing_costs','Other Borrowing Costs','cur',null,'Any other loan setup costs (broker, valuation)']]},
  {t:'🏘 Rental & Income',c:'#117A65',f:[
    ['weekly_rent','Weekly Rent','cur'],['occupancy_rate','Occupancy %','range'],
    ['other_annual_income','Other Income/yr','cur'],['rent_growth_rate','Rent Growth','pct'],
@@ -477,10 +498,10 @@ const SECTIONS=[
  {t:'📋 Expenses',c:'#E67E22',f:[
    ['council_rates','Council Rates','cur'],['water_rates','Water Rates','cur'],
    ['landlord_insurance','Landlord Insurance','cur'],['management_fee_pct','Mgmt Fee %','pct'],
-   ['repairs_maintenance','Repairs & Maint. (legacy)','cur'],
-   ['repairs','Repairs (deductible)','cur'],['capital_improvements','Capital Improvements','cur'],
+   ['repairs_maintenance','Repairs & Maintenance','cur',null,'Everyday repairs — fully tax-deductible each year'],
+   ['capital_improvements','Capital Improvements (one-off)','cur',null,'Renovations/upgrades in year 1 — depreciated and added to the CGT cost base, not expensed'],
    ['capital_div40_pct','Cap. Imp. Div40 %','pct'],['body_corporate','Body Corporate','cur'],
-   ['land_tax','Land Tax (manual fallback)','cur'],['pest_control','Pest Control','cur'],
+   ['land_tax','Land Tax Override','cur',null,'Leave at 0 — calculated automatically from Land Value. Enter only to override.'],['pest_control','Pest Control','cur'],
    ['advertising','Advertising','cur'],['gardening','Gardening','cur'],
    ['stationery_other','Stationery/Other','cur'],['other_expenses','Other','cur']]},
  {t:'🏛 Structure & Land Tax',c:'#4A5568',f:[
@@ -515,10 +536,16 @@ const SECTIONS=[
    ['market_value_at_purchase','Market Value at Purchase','cur']]},
 ];
 
+// Inputs shown in Quick mode — everything else keeps its default underneath.
+const ESSENTIAL=new Set(['property_address','state','property_type','purchase_price','weekly_rent',
+  'deposit_pct','loan_type','interest_rate','hold_period_years',
+  'inv1_other_income','inv2_other_income','inv1_ownership_pct','ownership_type']);
+
 function buildSidebar(){
   const root=$('#sidebar-sections'); root.innerHTML='';
   SECTIONS.forEach((s,i)=>{
     const sec=document.createElement('div'); sec.className='border-b';sec.style.borderColor='var(--border)';
+    if(!s.f.some(f=>ESSENTIAL.has(f[0])))sec.classList.add('sec-adv');
     sec.innerHTML=`<button class="acc-hdr w-full text-left px-3 py-2.5 text-sm font-bold text-white flex justify-between items-center" style="background:${s.c}">
         <span>${s.t}</span><span class="acc-ar">${i===0?'▾':'▸'}</span></button>
       <div class="acc-body ${i===0?'open':''}"><div class="acc-inner"></div></div>`;
@@ -533,14 +560,15 @@ function buildSidebar(){
   });
 }
 
-function field([key,label,type,opts]){
+function field([key,label,type,opts,hint]){
   const v=INPUTS[key]; const val=VALIDATION[key]||{};
   const wrap=document.createElement('div');
+  if(!ESSENTIAL.has(key))wrap.classList.add('fld-adv');
   let inner='';
   const fid='in-'+key;
   const lab=`<label for="${fid}" class="text-xs font-medium text-gray-600">${label}</label>`;
   if(type==='bool'){
-    wrap.className='flex items-center justify-between';
+    wrap.classList.add('flex','items-center','justify-between');
     inner=`${lab}<input id="${fid}" type="checkbox" data-k="${key}" ${v?'checked':''} class="w-4 h-4">`;
   } else if(type==='sel'){
     const o=opts.map(x=>{const[ov,ol]=Array.isArray(x)?x:[x,x];
@@ -562,6 +590,7 @@ function field([key,label,type,opts]){
   } else {
     inner=`${lab}<input id="${fid}" type="text" data-k="${key}" value="${v??''}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">`;
   }
+  if(hint)inner+=`<div class="fld-hint" id="hint-${key}">${hint}</div>`;
   wrap.innerHTML=inner;
   return wrap;
 }
@@ -576,6 +605,7 @@ function onInput(e){
   else v=el.value;
   if((el.type==='number'||el.type==='range')&&isNaN(v))return;
   INPUTS[k]=v;
+  $('#example-banner').classList.add('hidden');
   // live preview
   if($('#rg-'+k)){const vd=(VALIDATION[k]?.type==='pct')?fmtPct(v):v; $('#rg-'+k).textContent=vd;}
   if($('#pv-'+k)){const t=document.querySelector(`[data-k="${k}"]`); $('#pv-'+k).textContent=(t.step<1&&v<1)?fmtRate(v):fmt$(v);}
@@ -622,14 +652,76 @@ async function calculate(){
 function render(){
   $('#prop-title').textContent=INPUTS.property_address;
   renderKpis(); renderHealth();
+  // Land tax hint shows the auto-calculated figure users would be overriding
+  const lth=$('#hint-land_tax');
+  if(lth){const lt=(RESULT.tax_detail||{}).land_tax_y1;
+    lth.textContent=(INPUTS.land_value>0&&!(INPUTS.land_tax>0)&&lt!=null)
+      ?`Auto-calculated: ${fmt$(lt)}/yr from your land value — enter a figure only to override`
+      :'Leave at 0 — calculated automatically from Land Value. Enter only to override.';}
   const tab=$('.tab-btn.active').dataset.tab;
   renderTab(tab);
+}
+
+// ─── Plain-English tooltips + glossary (review: unexplained jargon) ───
+const TIPS={
+  'IRR':'Internal rate of return — the annualised return on every dollar in and out, including the sale. The best single like-for-like return figure.',
+  'IRR — Levered':'Return on your actual cash with the loan in place. Gearing amplifies both gains and losses.',
+  'IRR — Unlevered':'What the asset itself earns with no loan — pure property performance.',
+  'IRR — Real (after infl.)':'Return after removing inflation — growth in actual purchasing power.',
+  'Leverage Contribution':'How much of the return comes from borrowing rather than the asset itself.',
+  'Equity Multiple (MOIC)':'Total cash out divided by total cash in. 2.0x means every dollar came back twice.',
+  'Yield on Cost':'Net rent divided by the all-in cost including stamp duty and fees.',
+  'Implied Exit Cap Rate':'The rental yield a buyer at the modelled sale price would be accepting — a sanity check on the growth assumption.',
+  'Gross Yield':'Annual rent as a share of the purchase price, before any costs.',
+  'Net Yield':'Annual rent minus running costs, as a share of the purchase price.',
+  'Loan / LVR':'Loan-to-value ratio — the loan as a share of the property value. Above 80% usually means paying LMI.',
+  'Combined NG Saving':'Negative gearing — tax saved because deductible costs exceed rent. From 2027-28 new purchases store the loss for sale instead.',
+  'Weekly Holding':'What the property costs (or pays) you per week after rent, all expenses, loan payments and tax effects.',
+  'After-Tax Cap Gain':'Profit on sale after selling costs and capital gains tax.',
+  'Total Wealth':'Realized wealth at sale: net sale proceeds plus every year of after-tax rental cashflow.',
+  'Vs Index':'The same cash invested in an index fund (after tax) — does the property beat it?',
+  'Sale Price':'Modelled sale price in the target year.',
+  'Purchase Price':'Contract price. The card below shows the all-in acquisition cost.',
+  'Equity CAGR':'Compound annual growth of your equity from the cash originally invested.',
+  'DSCR':'Debt service cover ratio — net rent divided by loan payments. Below 1.0, salary funds the gap.',
+  'ICR':'Interest cover ratio — net rent divided by interest only.',
+  'WDV':'Written-down value — asset value still left to depreciate.',
+};
+const GLOSS=[
+  ['IRR','Internal rate of return — annualised return on every dollar in and out, including sale proceeds.'],
+  ['Equity multiple (MOIC)','Total cash returned ÷ total cash invested. 2.0x = money doubled.'],
+  ['DSCR / ICR','Net rent ÷ loan payments / ÷ interest. Below 1.0 the rent does not cover the debt.'],
+  ['LVR','Loan ÷ property value. Above 80% usually triggers lenders mortgage insurance (LMI).'],
+  ['Gross / net yield','Annual rent ÷ price, before / after running costs.'],
+  ['Yield on cost','Net rent ÷ all-in cost including duty and fees.'],
+  ['Negative gearing','Deductible costs exceed rent; the loss cuts tax on salary. From 2027-28, new purchases store losses for use at sale instead.'],
+  ['Div 43 / Div 40','Building depreciation (2.5%/yr of construction cost) / fixtures depreciation (not claimable on second-hand purchases).'],
+  ['WDV','Written-down value — what remains of an asset still to depreciate.'],
+  ['Exit cap rate','The rental yield a future buyer would price at — an alternative to pure growth compounding for the sale price.'],
+  ['Yield shift','Assumed change in the exit yield: compression lifts the sale price, expansion cuts it.'],
+  ['Terminal value','The modelled sale price at the end of the hold.'],
+  ['CGT discount','Individuals holding >12 months are taxed on part of the gain (pre-Jul-2027 gains: 50% discount; later gains: indexed cost base).'],
+];
+// ─── Quick / Advanced mode (review: no progressive disclosure) ───
+let MODE=localStorage.getItem('aupa_mode')||'quick';
+function applyMode(){
+  document.body.classList.toggle('mode-quick',MODE==='quick');
+  $('#modeBtn').textContent=MODE==='quick'?'Advanced ▸':'◂ Quick';
+  $('#modeBtn').title=MODE==='quick'?'Show every input, tab and metric':'Back to the essentials-only view';
+  const act=$('.tab-btn.active');
+  if(MODE==='quick'&&act&&act.classList.contains('adv-tab')){
+    $$('.tab-btn').forEach(x=>x.classList.remove('active'));
+    $('[data-tab="overview"]').classList.add('active');
+    if(RESULT)renderTab('overview');
+  }
+  if(RESULT)renderKpis();
 }
 
 function kpiCard(label,value,sub,cls,trend,accent){
   const ar=trend>0?'▲':trend<0?'▼':'';
   const arc=trend>0?'pos':trend<0?'neg':'';
-  return `<div class="kpi-card bg-white rounded-xl border p-3 relative overflow-hidden" style="border-color:var(--border)">
+  const tip=TIPS[label]?` title="${TIPS[label]}"`:'';
+  return `<div class="kpi-card bg-white rounded-xl border p-3 relative overflow-hidden"${tip} style="border-color:var(--border)">
     <div class="absolute left-0 top-0 bottom-0 w-[3px]" style="background:${accent||'transparent'}"></div>
     <div class="text-[9.5px] uppercase tracking-[.09em] text-gray-400 font-bold">${label}</div>
     <div class="text-[19px] font-extrabold tnum leading-tight mt-0.5 ${cls||''}">${value} <span class="text-[10px] ${arc}">${ar}</span></div>
@@ -651,6 +743,19 @@ function ngSubLabel(){
 function renderKpis(){
   const k=RESULT.kpis, p=prevKpis;
   const tr=(a,b)=>(b===undefined||b===null)?0:(a>b?1:a<b?-1:0);
+  if(MODE==='quick'){
+    const R=RESULT.returns||{};
+    const diff=(R.property_terminal_wealth!=null&&R.benchmark_terminal_wealth!=null)
+      ?R.property_terminal_wealth-R.benchmark_terminal_wealth:null;
+    $('#kpi-strip').innerHTML=[
+      kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk','out of pocket after tax',clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
+      kpiCard('IRR',k.irr!=null?fmtPct(k.irr):'—','annual return on your cash','pos',tr(k.irr,p.irr),C.teal),
+      kpiCard('Total Wealth',fmt$(k.total_wealth),'at sale: proceeds + rent cashflow','pos',tr(k.total_wealth,p.total_wealth),C.gold),
+      diff==null?kpiCard('Vs Index','—','run to compare','',0,PAL.steel)
+        :kpiCard('Vs Index',(diff>=0?'+':'')+fmtK(diff),diff>=0?'beats the same cash in an ETF':'trails the same cash in an ETF',diff>=0?'pos':'neg',0,diff>=0?C.pos:C.neg),
+    ].join('');
+    return;
+  }
   const cards=[
     kpiCard('Purchase Price',fmt$(k.purchase_price),'Acq '+fmt$(k.total_acquisition_cost),'',0,C.navy),
     kpiCard('Loan / LVR',fmt$(k.loan_amount),fmtPct(k.lvr,0)+' LVR',k.lvr>0.8?'warn':'',0,k.lvr>0.8?C.warn:PAL.steel),
@@ -661,7 +766,7 @@ function renderKpis(){
     kpiCard('Sale Price',fmt$(k.sale_price),'Yr '+RESULT.meta.sale_year,'',tr(k.sale_price,p.sale_price),PAL.steel),
     kpiCard('After-Tax Cap Gain',fmt$(k.after_tax_cg),'net of CGT','pos',tr(k.after_tax_cg,p.after_tax_cg),C.gold),
     kpiCard('IRR',k.irr!=null?fmtPct(k.irr):'—','annualised','pos',tr(k.irr,p.irr),C.teal),
-    kpiCard('Total Wealth',fmt$(k.total_wealth),'equity+CF+gain','pos',tr(k.total_wealth,p.total_wealth),C.gold),
+    kpiCard('Total Wealth',fmt$(k.total_wealth),'sale proceeds + cum. CF','pos',tr(k.total_wealth,p.total_wealth),C.gold),
   ];
   $('#kpi-strip').innerHTML=cards.join('');
 }
@@ -748,7 +853,7 @@ function tabOverview(){
     ['Implied Exit Cap Rate',fmtPct(k.implied_exit_cap_rate),'Sanity-check on growth price'],
     ['vs Index (ETF/Super)',(beats?'Beats by ':'Behind by ')+fmt$(Math.abs(wealthDelta)),'IRR edge '+(k.excess_vs_benchmark!=null?fmtPct(k.excess_vs_benchmark):'—')],
   ];
-  if($('#returns-grid'))$('#returns-grid').innerHTML=rg.map(([l,v,s])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div><div class="text-[10px] text-gray-400">${s}</div></div>`).join('');
+  if($('#returns-grid'))$('#returns-grid').innerHTML=rg.map(([l,v,s])=>`<div title="${TIPS[l]||s}"><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div><div class="text-[10px] text-gray-400">${s}</div></div>`).join('');
   if($('#bench-note')){const bw=R.benchmark_terminal_wealth,pw=R.property_terminal_wealth;
     $('#bench-note').innerHTML=`The same cash in a ${fmtPct(R.benchmark_return||0,1)} index would grow to <b>${fmt$(bw||0)}</b> <span class="text-xs text-gray-400">(after tax: distributions taxed annually, CGT on exit)</span>; this property is projected at <b class="${beats?'pos':'neg'}">${fmt$(pw||0)}</b>.`;}
 }
@@ -1168,8 +1273,9 @@ async function tabRisk(){
     ['CGT Discount',fmtPct(td.applied_cgt_discount||0,1)],
     ['Tax Rate (CGT)',fmtPct(td.applied_tax_rate||0,1)],
     ['Land Tax (Yr1)',fmt$(td.land_tax_y1||0)],
-    ['Borrowing Cost Ded. (Yr1)',fmt$(td.borrowing_cost_y1||0)]];
-  $('#structure-grid').innerHTML=sg.map(([l,v])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
+    ['Loan Setup Costs Ded. (Yr 1 of 5)',fmt$(td.borrowing_cost_y1||0),
+     `LMI ${fmt$((RESULT.acquisition||{}).lmi||0)} + establishment ${fmt$(INPUTS.loan_establishment||0)} + other ${fmt$(INPUTS.other_borrowing_costs||0)}, spread over 5 years (s25-25)`]];
+  $('#structure-grid').innerHTML=sg.map(([l,v,t])=>`<div${t?` title="${t}"`:''}><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
   $('#structure-note').innerHTML={
     individual:'Losses offset your personal income now; 50% CGT discount on sale.',
     smsf:'Losses quarantined in the fund; income taxed at 15%; 33⅓% CGT discount.',
@@ -1224,6 +1330,18 @@ $('#tabnav').addEventListener('click',e=>{
   $$('.tab-btn').forEach(x=>x.classList.remove('active')); b.classList.add('active');
   renderTab(b.dataset.tab);
 });
+$('#modeBtn').onclick=()=>{MODE=MODE==='quick'?'advanced':'quick';
+  localStorage.setItem('aupa_mode',MODE);applyMode();};
+$('#glossBtn').onclick=()=>{
+  if($('#gloss-overlay'))return;
+  const ov=document.createElement('div');ov.id='gloss-overlay';
+  ov.innerHTML=`<div id="gloss-box"><div class="flex justify-between items-center mb-1">
+      <div class="text-base font-extrabold" style="color:var(--navy)">What the terms mean</div>
+      <button id="gloss-x" class="text-lg text-gray-400 px-2" aria-label="Close glossary">✕</button></div>
+    <dl>${GLOSS.map(([t,d])=>`<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click',e=>{if(e.target===ov||e.target.id==='gloss-x')ov.remove();});
+};
 $('#sidebar-sections').addEventListener('input',onInput);
 $('#sidebar-sections').addEventListener('change',onInput);
 document.addEventListener('input',e=>{
@@ -1276,7 +1394,7 @@ $('#scenSel').onchange=async()=>{
   if(PUBLIC_MODE){const s=lsScen(); d=s[name]?{inputs:(({_saved,...rest})=>rest)(s[name])}:{error:'Scenario not found in this browser'};}
   else d=await (await fetch('/api/scenarios/'+encodeURIComponent(name))).json();
   if(d.error){alert(d.error);return;}
-  INPUTS={...INPUTS,...d.inputs}; buildSidebar(); calculate();
+  INPUTS={...INPUTS,...d.inputs}; $('#example-banner').classList.add('hidden'); buildSidebar(); calculate();
 };
 $('#scenDel').onclick=async()=>{
   const name=$('#scenSel').value; if(!name)return;
@@ -1331,8 +1449,13 @@ function showDisclaimer(){
   INPUTS={...d.defaults};VALIDATION=d.validation;PUBLIC_MODE=!!d.public_mode;
   showDisclaimer();
   // load from share hash
-  if(location.hash.length>1){try{INPUTS={...INPUTS,...JSON.parse(atob(location.hash.slice(1)))};}catch(e){}}
+  const fromShare=location.hash.length>1;
+  if(fromShare){try{INPUTS={...INPUTS,...JSON.parse(atob(location.hash.slice(1)))};}catch(e){}}
   buildSidebar();
+  applyMode();
+  // First visit shows the built-in demo property — label it so nobody mistakes
+  // example numbers for their own (review: no progressive disclosure).
+  if(!fromShare)$('#example-banner').classList.remove('hidden');
   calculate();
   refreshScenarios('');
 })();
