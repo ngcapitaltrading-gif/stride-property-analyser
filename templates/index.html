@@ -3,26 +3,29 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Australian Investment Property Analyser — Free After-Tax Modelling Tool</title>
-<meta name="description" content="Free Australian investment property analyser: after-tax cashflow, negative gearing, CGT under the 2026-27 Budget reforms, stress tests, Monte Carlo and a downloadable PDF report. Educational use only.">
-<meta property="og:title" content="Australian Investment Property Analyser">
-<meta property="og:description" content="Model an investment property with your own numbers and download a full PDF report. Educational tool — not financial advice.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏛</text></svg>">
+<title>Stride Loans — Property Investment Analyser</title>
+<meta name="description" content="Stride Loans property investment analyser: after-tax cashflow, negative gearing, CGT under the 2026-27 Budget reforms, stress tests and a downloadable PDF report. General information only — not financial or credit advice.">
+<meta property="og:title" content="Stride Loans — Property Investment Analyser">
+<meta property="og:description" content="Model an investment property with your own numbers and download a full PDF report. A Stride Loans tool — general information only.">
+<link rel="icon" href="/static/brand/stride-mark.svg" type="image/svg+xml">
 
 <!-- Vendored locally so the dashboard works offline (no CDN dependency) -->
 <script src="/static/vendor/tailwind.js"></script>
 <script src="/static/vendor/chart.umd.min.js"></script>
 <script src="/static/vendor/chartjs-plugin-datalabels.min.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!-- Brand font vendored locally (Manrope, OFL) -->
 <style>
+  @font-face{font-family:'Manrope';src:url('/static/vendor/fonts/Manrope-VariableFont.ttf') format('truetype-variations');font-weight:200 800;font-display:swap;}
   :root{
-    --navy:#0D1B2A; --ink:#1A2433; --teal:#1B7F79; --gold:#C9A84C; --gold-soft:#E7D49B;
-    --inv1:#117A65; --inv2:#6C3483;
+    /* Stride Loans brand: Carbon/Platinum neutrals, French Blue primary.
+       NOTE: legacy var names kept for stability — --navy now holds Carbon Black,
+       --gold holds the Stride accent (French Blue). No gold anywhere (brand rule). */
+    --navy:#262626; --ink:#262626; --teal:#214083; --gold:#214083; --gold-soft:#C7D3EA;
+    --inv1:#2F62C4; --inv2:#8A4BC4;
     --pos:#1E7A3E; --neg:#C0392B; --warn:#E67E22;
-    --bg:#F4F6F9; --card:#FFFFFF; --border:#E8ECF2; --muted:#8A94A6; --line:#EEF1F5;
+    --bg:#EDEDED; --card:#FFFFFF; --border:#DBDBDB; --muted:#6E6E6E; --line:#E4E4E4;
   }
-  *{font-family:'Inter',system-ui,sans-serif;}
+  *{font-family:'Manrope','Inter',system-ui,sans-serif;}
   body{background:var(--bg);margin:0;color:var(--navy);-webkit-font-smoothing:antialiased;}
   /* ── editorial design system ── */
   .card{background:var(--card);border:1px solid var(--border);border-radius:16px;
@@ -40,7 +43,7 @@
   .pill{border:none!important;background:transparent;color:#5B6472;font-size:12px;font-weight:600;
     padding:6px 14px;border-radius:8px;cursor:pointer;transition:all .15s;white-space:nowrap;}
   .pill:hover{color:var(--ink);}
-  .pill.active{background:var(--gold);color:#241803;box-shadow:0 1px 2px rgba(16,24,40,.12);}
+  .pill.active{background:var(--gold);color:#fff;box-shadow:0 1px 2px rgba(16,24,40,.12);}
   /* stat chip */
   .chip{border-radius:13px;padding:12px 14px;color:#fff;display:flex;flex-direction:column;gap:1px;}
   .chip .cv{font-size:22px;font-weight:800;line-height:1;}
@@ -69,7 +72,7 @@
   table.data th:first-child,table.data td:first-child{text-align:left;}
   table.data td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--border);}
   table.data tr:nth-child(even){background:#f8fafc;}
-  table.data tr.hl{background:#fdf3d3 !important;}
+  table.data tr.hl{background:#E2E9F6 !important;}
   .lvr-red{background:#fde0dc;color:#a93226;font-weight:600;}
   .lvr-amber{background:#fdebd0;color:#b9770e;font-weight:600;}
   .lvr-green{background:#d6efdc;color:#1e7a3e;font-weight:600;}
@@ -187,10 +190,15 @@
 
   <!-- ─────────── SIDEBAR ─────────── -->
   <aside class="sidebar bg-white border-r overflow-y-auto sidebar flex-shrink-0" style="border-color:var(--border)">
-    <div class="p-4 text-white relative" style="background:var(--navy)">
+    <div class="p-4 text-white relative" style="background:linear-gradient(120deg,#214083 0%,#262626 100%)">
       <button id="drawerClose" aria-label="Close inputs">✕</button>
-      <div class="text-lg font-extrabold">🏛 Property Analyser</div>
-      <div class="text-xs opacity-70">Institutional-grade · AU · post-2026-27 Budget</div>
+      <div class="flex items-center gap-3">
+        <img src="/static/brand/mark-white.png" alt="Stride Loans logo" style="height:30px;width:auto">
+        <div>
+          <div class="text-lg font-extrabold leading-tight">Stride Loans</div>
+          <div class="text-[10px] tracking-[.16em] uppercase opacity-75">Property Investment Analyser</div>
+        </div>
+      </div>
     </div>
     <div class="p-3 flex gap-2">
       <button id="resetBtn" class="flex-1 text-xs font-semibold py-2 rounded border" style="border-color:var(--border)">↺ Reset</button>
@@ -206,7 +214,7 @@
       <button id="scenDel" class="text-xs px-2 py-1.5 rounded border neg" style="border-color:var(--border)" title="Delete selected">🗑</button>
     </div>
     <div id="sidebar-sections"></div>
-    <div class="p-3 text-[10px] text-gray-400 leading-tight">Educational use only. Not financial/tax advice. See disclaimer.</div>
+    <div class="p-3 text-[10px] text-gray-400 leading-tight">Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557), credit representative of Yellow Brick Road Finance. General information only — not financial, tax or credit advice.</div>
   </aside>
   <!-- ─────────── MAIN ─────────── -->
   <main class="flex-1 overflow-y-auto">
@@ -243,7 +251,7 @@
     </div>
 
     <div class="p-4 space-y-4">
-      <div id="example-banner" class="hidden text-sm rounded-xl border px-4 py-3" style="background:#fdf6e3;border-color:#e8d9a0;color:#7a5c00">
+      <div id="example-banner" class="hidden text-sm rounded-xl border px-4 py-3" style="background:#E9EEF7;border-color:#C7D3EA;color:#214083">
         <b>Example results.</b> These numbers are the built-in demo property, not advice — enter your own price, rent and state on the left (or tap ⚙ Inputs) to replace them.
         <span class="quick-note">You're in the <b>Quick</b> view showing just the essentials; the <b>Quick&nbsp;|&nbsp;Advanced</b> switch at the top right unlocks every input, tab and metric.</span>
       </div>
@@ -254,7 +262,7 @@
           <div class="card" style="border-color:var(--border)">
             <div class="ctitle mb-1">30-Year Wealth Build</div><div class="text-xs text-gray-400 mb-2">Equity + cumulative cashflow over time. Hover any year for a full breakdown.</div><div class="chart-h"><canvas id="ch-wealth"></canvas></div></div>
           <div class="card" style="border-color:var(--border)">
-            <div class="ctitle mb-1">Year 1 Income vs Outgoings</div><div class="text-xs text-gray-400 mb-2">Green = rent received; red/amber/blue = costs &amp; deductions driving negative gearing.</div><div class="chart-h"><canvas id="ch-y1bar"></canvas></div></div>
+            <div class="ctitle mb-1">Year 1 Income vs Outgoings</div><div class="text-xs text-gray-400 mb-2">Green = rent received; orange/violet/grey = costs &amp; deductions driving negative gearing.</div><div class="chart-h"><canvas id="ch-y1bar"></canvas></div></div>
         </div>
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-2">Equity Milestones</div><div id="milestones" class="flex items-center gap-1 overflow-x-auto py-3"></div></div>
@@ -445,7 +453,9 @@
 <script>
 // ═══════════════════════ STATE & HELPERS ═══════════════════════
 let INPUTS={}, VALIDATION={}, RESULT=null, prevKpis={}, charts={};
-const C={navy:'#0D1B2A',teal:'#1B7F79',gold:'#C9A84C',inv1:'#117A65',inv2:'#6C3483',pos:'#1E7A3E',neg:'#C0392B',warn:'#E67E22'};
+// Stride data-mark palette (validated: CVD-safe, ≥3:1 on white).
+// Series slots: blue #2F62C4 → paprika #DC5C26 → violet #8A4BC4 → sea green #079247.
+const C={navy:'#262626',teal:'#2F62C4',gold:'#8A4BC4',inv1:'#2F62C4',inv2:'#8A4BC4',pos:'#1E7A3E',neg:'#C0392B',warn:'#E67E22'};
 // Global Chart.js styling for a cleaner, friendlier look
 Chart.defaults.font.family="'Inter',sans-serif";
 Chart.defaults.font.size=11;
@@ -468,8 +478,8 @@ Chart.defaults.elements.line.borderWidth=2.5;
 Chart.defaults.datasets.line.tension=.35;
 Chart.defaults.plugins.datalabels={display:false}; // opt-in per chart
 // Refined editorial palette (muted, sophisticated — echoes the reference)
-const PAL={slate:'#4A5568',steel:'#5B7A99',cream:'#D9CFA6',khaki:'#B6A867',olive:'#7E8B4F',
-  terra:'#BD5A3D',plum:'#7C4A6E',teal:'#1B7F79',gold:'#C9A84C',navy:'#0D1B2A'};
+const PAL={slate:'#55606E',steel:'#6C7A96',cream:'#C7D3EA',khaki:'#079247',olive:'#6C7A96',
+  terra:'#DC5C26',plum:'#8A4BC4',teal:'#214083',gold:'#2F62C4',navy:'#262626'};
 const dl=(opts={})=>Object.assign({display:true,color:'#fff',font:{weight:'700',size:11},clamp:true},opts);
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmt$=v=>(v<0?'-$':'$')+Math.abs(Math.round(v)).toLocaleString();
@@ -480,7 +490,7 @@ const clsNum=v=>v<0?'neg':'pos';
 
 // ═══════════════════════ SIDEBAR DEFINITION ═══════════════════════
 const SECTIONS=[
- {t:'🏠 Property Details',c:'#0D1B2A',f:[
+ {t:'🏠 Property Details',c:'#262626',f:[
    ['property_address','Address','text'],['state','State','sel',['VIC','NSW','QLD','SA','WA','TAS','ACT','NT']],
    ['property_type','Type','sel',['House','Apartment','Townhouse','Villa','Duplex','Land']],
    ['new_or_established','Status','sel',['Established','New']],
@@ -488,7 +498,7 @@ const SECTIONS=[
    ['purchase_month','Purchase Month','int'],
    ['hold_period_years','Hold Period (yrs)','range'],
    ['first_home_buyer','First Home Buyer','bool'],['foreign_purchaser','Foreign Purchaser','bool']]},
- {t:'💰 Finance',c:'#1B7F79',f:[
+ {t:'💰 Finance',c:'#214083',f:[
    ['deposit_pct','Deposit %','range'],['capitalise_lmi','Capitalise LMI into Loan','bool'],
    ['loan_type','Loan Type','sel',['Interest Only','Principal & Interest']],
    ['interest_rate','Interest Rate','pct'],['loan_term_years','Loan Term (yrs)','int'],
@@ -498,13 +508,13 @@ const SECTIONS=[
    ['deduct_borrowing_costs','Deduct Borrowing Costs (5yr)','bool'],
    ['loan_establishment','Loan Establishment Fee','cur',null,'Bank loan setup fee — deducted over 5 years together with LMI'],
    ['other_borrowing_costs','Other Borrowing Costs','cur',null,'Any other loan setup costs (broker, valuation)']]},
- {t:'🏘 Rental & Income',c:'#117A65',f:[
+ {t:'🏘 Rental & Income',c:'#262626',f:[
    ['weekly_rent','Weekly Rent','cur'],['occupancy_rate','Occupancy %','range'],
    ['other_annual_income','Other Income/yr','cur'],['rent_growth_rate','Rent Growth','pct'],
    ['reletting_weeks','Re-letting Weeks (per turnover)','int'],['letting_fee_weeks','Letting Fee (weeks rent)','int'],
    ['avg_tenancy_years','Avg Tenancy (yrs)','int'],
    ['weekly_rent_if_renting','Rent if Renting (rentvest)','cur']]},
- {t:'📋 Expenses',c:'#E67E22',f:[
+ {t:'📋 Expenses',c:'#214083',f:[
    ['council_rates','Council Rates','cur'],['water_rates','Water Rates','cur'],
    ['landlord_insurance','Landlord Insurance','cur'],['management_fee_pct','Mgmt Fee %','pct'],
    ['repairs_maintenance','Repairs & Maintenance','cur',null,'Everyday repairs — fully tax-deductible each year'],
@@ -513,16 +523,16 @@ const SECTIONS=[
    ['land_tax','Land Tax Override','cur',null,'Leave at 0 — calculated automatically from Land Value. Enter only to override.'],['pest_control','Pest Control','cur'],
    ['advertising','Advertising','cur'],['gardening','Gardening','cur'],
    ['stationery_other','Stationery/Other','cur'],['other_expenses','Other','cur']]},
- {t:'🏛 Structure & Land Tax',c:'#4A5568',f:[
+ {t:'🏛 Structure & Land Tax',c:'#262626',f:[
    ['ownership_structure','Ownership Structure','sel',[['individual','Individual'],['smsf','SMSF'],['trust','Trust'],['company','Company']]],
    ['company_tax_rate','Company Tax Rate','sel',[['0.3','30% Full'],['0.25','25% Base-rate']]],
    ['land_value','Land Value (for land tax)','cur'],['absentee_owner','Absentee/Foreign Owner','bool']]},
- {t:'📉 Depreciation',c:'#6C3483',f:[
+ {t:'📉 Depreciation',c:'#214083',f:[
    ['construction_cost','Construction Cost (Div43)','cur'],['div43_rate','Div 43 Rate','sel',[['0.025','2.5%'],['0.04','4.0%']]],
    ['plant_equipment_value','Plant & Equip Value','cur'],['div40_life_years','Div 40 Life (yrs)','int'],
    ['div40_method','Div 40 Method','sel',['Prime Cost','Diminishing Value']],
    ['qs_report_available','QS Report','bool'],['second_hand_property','Second-hand (post-2017)','bool']]},
- {t:'👥 Investors & Co-Ownership',c:'#C9A84C',f:[
+ {t:'👥 Investors & Co-Ownership',c:'#262626',f:[
    ['inv1_name','Inv 1 Name','text'],['inv1_other_income','Inv 1 Income','cur'],
    ['inv1_hecs_debt','Inv 1 HECS','bool'],['inv1_private_health','Inv 1 Private Health','bool'],
    ['inv1_cgt_discount','Inv 1 CGT Disc','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
@@ -533,12 +543,12 @@ const SECTIONS=[
    ['inv2_super_contribution','Inv 2 Concess. Super','cur'],
    ['ownership_type','Ownership','sel',['Tenants in Common','Joint Tenants']],
    ['inv1_ownership_pct','Inv 1 Ownership %','range']]},
- {t:'📈 Growth & Sale',c:'#1E7A3E',f:[
+ {t:'📈 Growth & Sale',c:'#214083',f:[
    ['capital_growth_rate','Capital Growth','pct'],['inflation_rate','Inflation','pct'],
    ['income_growth_rate','Salary Growth','pct'],
    ['selling_agent_fee_pct','Agent Fee %','pct'],['other_selling_costs','Other Sale Costs','cur'],
    ['target_sale_year','Target Sale Year','range'],['discount_rate_npv','NPV Discount Rate','pct']]},
- {t:'🎯 Valuation & Returns',c:'#0D6E66',f:[
+ {t:'🎯 Valuation & Returns',c:'#262626',f:[
    ['terminal_valuation_method','Terminal Value Method','sel',[['growth','Growth (price × (1+g)^n)'],['exit_yield','Exit Yield (cap rate)'],['blend','Blend']]],
    ['exit_yield','Exit Yield / Cap Rate','pct'],['exit_yield_premium','Yield Shift (compress/expand)','pct'],
    ['benchmark_return','Benchmark (ETF/Super)','pct'],['benchmark_dist_yield','Benchmark Dist. Yield','pct'],
@@ -817,9 +827,9 @@ function tabOverview(){
 
   const y1=RESULT.years[0];
   chart('ch-y1bar',{type:'bar',data:{labels:['Year 1'],datasets:[
-    {label:'Rental Income',data:[y1.effective_rental],backgroundColor:PAL.olive},
+    {label:'Rental Income',data:[y1.effective_rental],backgroundColor:PAL.khaki},
     {label:'Interest',data:[-y1.interest],backgroundColor:PAL.terra},
-    {label:'Operating Expenses',data:[-y1.cash_expenses],backgroundColor:PAL.khaki},
+    {label:'Operating Expenses',data:[-y1.cash_expenses],backgroundColor:PAL.plum},
     {label:'Depreciation (non-cash)',data:[-y1.depreciation],backgroundColor:PAL.steel},
   ]},options:{indexAxis:'y',
     plugins:{legend:{position:'bottom'},
@@ -1441,13 +1451,16 @@ function showDisclaimer(){
   if(!PUBLIC_MODE||localStorage.getItem('aupa_disclaimer_ok'))return;
   const m=document.createElement('div');
   m.id='disc-modal';
-  m.style.cssText='position:fixed;inset:0;background:rgba(13,27,42,.75);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px';
-  m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:520px;padding:28px" class="shadow-xl">
-    <div class="text-lg font-extrabold mb-2" style="color:#0D1B2A">Before you start</div>
+  m.style.cssText='position:fixed;inset:0;background:rgba(13,13,13,.78);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:540px;padding:28px" class="shadow-xl">
+    <div class="flex items-center gap-2.5 mb-3">
+      <img src="/static/brand/mark-blue.png" alt="" style="height:24px;width:auto">
+      <div class="text-lg font-extrabold" style="color:#262626">Before you start</div>
+    </div>
     <div class="text-sm text-gray-600 space-y-2">
-      <p>This is an <b>educational modelling tool</b> — it is not financial, taxation, investment or legal advice, and its projections are assumption-driven estimates, not predictions.</p>
+      <p>This analyser is provided by <b>Stride Loans</b> as <b>general information and education only</b>. It is not financial, taxation, investment, legal or credit advice, does not consider your circumstances, and is not an offer of credit, a loan approval or a rate quote. Projections are assumption-driven estimates, not predictions.</p>
       <p><b>Your privacy:</b> nothing you enter is stored on the server. Calculations run per request and are discarded; saved scenarios live only in your own browser.</p>
-      <p>Always consult a registered tax agent and licensed financial adviser before making investment decisions.</p>
+      <p>Before acting, obtain advice from a registered tax agent and a licensed adviser. Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557) is a credit representative of Yellow Brick Road Finance.</p>
     </div>
     <button id="disc-ok" class="mt-4 w-full py-2.5 rounded-lg text-white font-semibold" style="background:var(--teal)">I understand — continue</button></div>`;
   document.body.appendChild(m);

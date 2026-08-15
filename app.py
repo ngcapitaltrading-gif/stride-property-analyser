@@ -1,5 +1,5 @@
 """
-Australian Investment Property Analyser — Institutional-Grade Model
+Stride Loans — Property Investment Analyser (Institutional-Grade Model)
 ==================================================================
 Single-file Flask backend + calculation engine.
 
@@ -3377,7 +3377,7 @@ def build_xlsx(inp, result):
 
     wb = Workbook()
     head_font = Font(bold=True, color="FFFFFF")
-    head_fill = PatternFill("solid", fgColor="0D1B2A")
+    head_fill = PatternFill("solid", fgColor="262626")
 
     def style_header(ws, ncols):
         for c in range(1, ncols + 1):
@@ -3456,20 +3456,23 @@ def build_pdf(inp, result):
     from reportlab.graphics.shapes import Drawing, Line, String, Rect, PolyLine
     from reportlab.graphics.charts.lineplots import LinePlot
     from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarChart
+    from reportlab.lib.utils import ImageReader
 
-    # ── identity (surfaces & text) / data (marks) palettes ──
-    NAVY = colors.HexColor("#0D1B2A")
-    NAVY_SOFT = colors.HexColor("#1B2D42")
-    GOLD = colors.HexColor("#C9A84C")
-    IVORY = colors.HexColor("#F7F5EF")
-    PAPER = colors.HexColor("#FCFCFB")
-    INK = colors.HexColor("#1F2933")
-    INK2 = colors.HexColor("#5B6B7B")
-    HAIR = colors.HexColor("#E5E1D8")
-    # validated categorical data palette (dataviz slots 1-3)
-    D_BLUE = colors.HexColor("#2a78d6")
-    D_AQUA = colors.HexColor("#1baf7a")
-    D_YELLOW = colors.HexColor("#eda100")
+    # ── Stride Loans identity (Carbon/Platinum/French Blue; no gold — brand rule).
+    # Legacy names kept: NAVY = Carbon Black surfaces, GOLD = Stride blue accent.
+    NAVY = colors.HexColor("#262626")
+    NAVY_SOFT = colors.HexColor("#0D0D0D")
+    GOLD = colors.HexColor("#4A7DE0")
+    IVORY = colors.HexColor("#EDEDED")
+    PAPER = colors.HexColor("#FCFCFC")
+    INK = colors.HexColor("#262626")
+    INK2 = colors.HexColor("#5E5E5E")
+    HAIR = colors.HexColor("#DDDDDD")
+    BLUE = colors.HexColor("#214083")
+    # validated Stride categorical data palette (blue → paprika → violet → sea green)
+    D_BLUE = colors.HexColor("#2F62C4")
+    D_AQUA = colors.HexColor("#079247")
+    D_YELLOW = colors.HexColor("#DC5C26")
     GOOD = colors.HexColor("#008300")
     BAD = colors.HexColor("#e34948")
 
@@ -3616,18 +3619,30 @@ def build_pdf(inp, result):
     prepared = time.strftime("%d %B %Y")
 
     # ── cover + page furniture (canvas-painted) ──
+    _BRAND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand")
+
     def paint_cover(canvas, doc):
         canvas.saveState()
-        canvas.setFillColor(NAVY)
+        canvas.setFillColor(NAVY_SOFT)                     # near-black #0d0d0d
         canvas.rect(0, 0, W, H, stroke=0, fill=1)
-        canvas.setFillColor(NAVY_SOFT)
+        canvas.setFillColor(colors.HexColor("#161616"))
         canvas.rect(0, 0, W, 8.4 * cm, stroke=0, fill=1)
+        canvas.setFillColor(BLUE)                          # French Blue brand band
+        canvas.rect(0, H - 0.55 * cm, W, 0.55 * cm, stroke=0, fill=1)
+        try:                                               # Stride lockup, top-right
+            lock = ImageReader(os.path.join(_BRAND_DIR, "lockup-white.png"))
+            lw, lh = lock.getSize()
+            dw = 3.1 * cm
+            canvas.drawImage(lock, W - 2.2 * cm - dw, H - 3.4 * cm,
+                             width=dw, height=dw * lh / lw, mask="auto")
+        except Exception:
+            pass
         canvas.setStrokeColor(GOLD)
         canvas.setLineWidth(2)
         canvas.line(2.2 * cm, H - 4.6 * cm, 6.2 * cm, H - 4.6 * cm)
         canvas.setFillColor(GOLD)
         canvas.setFont("Helvetica-Bold", 10)
-        canvas.drawString(2.2 * cm, H - 4.2 * cm, "I N V E S T M E N T   P R O P E R T Y   A N A L Y S I S")
+        canvas.drawString(2.2 * cm, H - 4.2 * cm, "P R O P E R T Y   I N V E S T M E N T   A N A L Y S I S")
         canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica-Bold", 26)
         addr = full["property_address"]
@@ -3653,7 +3668,7 @@ def build_pdf(inp, result):
             px = x0d + (x1d - x0d) * i / (n - 1)
             py = 9.6 * cm + (v - vlo) / (vhi - vlo) * 7.0 * cm
             pts.append((px, py))
-        canvas.setStrokeColor(colors.HexColor("#233650"))
+        canvas.setStrokeColor(colors.HexColor("#2C2C2C"))
         canvas.setLineWidth(0.7)
         canvas.setDash(1, 3)
         for frac in (0.0, 0.33, 0.66, 1.0):
@@ -3677,7 +3692,7 @@ def build_pdf(inp, result):
             ("AFTER-TAX IRR", pct(k.get("irr_levered")), "levered, on your cash"),
             ("WEEKLY POSITION", f"{money(k['weekly_holding_cost'])}/wk", "year-1 after tax"),
             (f"WEALTH AT YEAR {sale_year}", kilo(R.get("property_terminal_wealth", 0)),
-             "equity + cashflow + gain"),
+             "net proceeds + banked cashflow"),
         ]
         x = 2.2 * cm
         for label, value, sub in heroes:
@@ -3691,15 +3706,16 @@ def build_pdf(inp, result):
             canvas.setFont("Helvetica", 7.5)
             canvas.drawString(x, 5.25 * cm, sub)
             x += 5.65 * cm
-        canvas.setStrokeColor(colors.HexColor("#33465C"))
+        canvas.setStrokeColor(colors.HexColor("#333333"))
         canvas.setLineWidth(0.6)
         canvas.line(2.2 * cm, 4.4 * cm, W - 2.2 * cm, 4.4 * cm)
         canvas.setFillColor(colors.HexColor("#8FA1B3"))
         canvas.setFont("Helvetica", 7)
         canvas.drawString(2.2 * cm, 3.9 * cm,
-                          "Educational modelling report - not financial, taxation, investment or legal advice.")
+                          "Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557), credit representative of Yellow Brick Road Finance.")
         canvas.drawString(2.2 * cm, 3.5 * cm,
-                          "Generated from the inputs listed inside; projections are assumption-driven estimates.")
+                          "General information and education only - not financial, taxation, investment, legal or credit advice. "
+                          "Projections are assumption-driven estimates.")
         canvas.restoreState()
 
     def paint_page(canvas, doc):
@@ -3707,9 +3723,16 @@ def build_pdf(inp, result):
         # top brand band
         canvas.setFillColor(NAVY)
         canvas.rect(0, H - 1.05 * cm, W, 1.05 * cm, stroke=0, fill=1)
-        canvas.setFillColor(GOLD)
+        try:
+            mk = ImageReader(os.path.join(_BRAND_DIR, "mark-white.png"))
+            mw, mh = mk.getSize()
+            canvas.drawImage(mk, 1.8 * cm, H - 0.88 * cm, width=0.55 * cm * mw / mh,
+                             height=0.55 * cm, mask="auto")
+        except Exception:
+            pass
+        canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica-Bold", 7)
-        canvas.drawString(1.8 * cm, H - 0.68 * cm, "INVESTMENT PROPERTY ANALYSIS")
+        canvas.drawString(2.55 * cm, H - 0.68 * cm, "STRIDE LOANS  ·  PROPERTY INVESTMENT ANALYSIS")
         canvas.setFillColor(colors.HexColor("#AFBCCB"))
         canvas.setFont("Helvetica", 7)
         canvas.drawRightString(W - 1.8 * cm, H - 0.68 * cm,
@@ -3721,7 +3744,8 @@ def build_pdf(inp, result):
         canvas.setFillColor(INK2)
         canvas.setFont("Helvetica", 6.6)
         canvas.drawString(1.8 * cm, 0.95 * cm,
-                          "Educational tool only - not financial, taxation, investment or legal advice.")
+                          "Stride Loans Pty Ltd · ABN 43 695 325 430 · ACL 240557 · General information only - "
+                          "not financial, taxation or credit advice.")
         canvas.setFont("Helvetica-Bold", 7)
         canvas.setFillColor(NAVY)
         canvas.drawRightString(W - 1.8 * cm, 0.95 * cm, f"{doc.page:02d}")
@@ -4180,7 +4204,7 @@ def build_pdf(inp, result):
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=1.7 * cm, bottomMargin=1.9 * cm,
                             leftMargin=1.8 * cm, rightMargin=1.8 * cm,
-                            title="Investment Property Analysis")
+                            title="Stride Loans - Property Investment Analysis")
     doc.build(story, onFirstPage=paint_cover, onLaterPages=paint_page)
     buf.seek(0)
     return buf.read()
@@ -4224,7 +4248,7 @@ if __name__ == "__main__":
         host, port = "127.0.0.1", _find_free_port(5000)
         url = f"http://localhost:{port}"
         print("=" * 60)
-        print("  Australian Investment Property Analyser")
+        print("  Stride Loans — Property Investment Analyser")
         print("=" * 60)
         print(f"  Dashboard:  {url}")
         print("  If your browser does not open automatically, copy the")
