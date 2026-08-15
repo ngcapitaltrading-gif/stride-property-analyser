@@ -1,20 +1,6 @@
-# Render.com blueprint — free-tier web service for the AU Property Analyser.
-# Connect this repo at https://dashboard.render.com -> New -> Blueprint.
+# Render.com blueprint (documentation) � Stride Loans property analyser.
+# This service is created manually in the Render dashboard from this repo.
 services:
-  - type: web
-    name: au-property-analyser
-    runtime: python
-    plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: python app.py
-    healthCheckPath: /api/defaults
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.3
-      - key: PUBLIC_MODE
-        value: "1"
-  # Second, independent deployment of the same app for the Stride Loans
-  # tools page. Identical code and config — only the URL differs.
   - type: web
     name: stride-property-analyser
     runtime: python
