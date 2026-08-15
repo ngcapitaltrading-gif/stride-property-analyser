@@ -262,7 +262,7 @@
           <div class="card" style="border-color:var(--border)">
             <div class="ctitle mb-1">30-Year Wealth Build</div><div class="text-xs text-gray-400 mb-2">Equity + cumulative cashflow over time. Hover any year for a full breakdown.</div><div class="chart-h"><canvas id="ch-wealth"></canvas></div></div>
           <div class="card" style="border-color:var(--border)">
-            <div class="ctitle mb-1">Year 1 Income vs Outgoings</div><div class="text-xs text-gray-400 mb-2">Green = rent received; orange/violet/grey = costs &amp; deductions driving negative gearing.</div><div class="chart-h"><canvas id="ch-y1bar"></canvas></div></div>
+            <div class="ctitle mb-1">Year 1: Where the Money Flows</div><div class="text-xs text-gray-400 mb-2">Start with rent, subtract the real cash costs, add the tax effect — and land on what the property actually costs (or pays) you. Depreciation is non-cash, so it appears only inside the tax effect.</div><div class="chart-h"><canvas id="ch-y1bar"></canvas></div></div>
         </div>
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-2">Equity Milestones</div><div id="milestones" class="flex items-center gap-1 overflow-x-auto py-3"></div></div>
@@ -286,7 +286,7 @@
           </div>
         </div>
         <div class="card" style="border-color:var(--border)">
-          <div class="ctitle mb-1">After-Tax Cash Flow</div><div class="text-xs text-gray-400 mb-2">Bars: net cash in/out of pocket each year. Dashed line: taxable rental result. Gold: tax saved.</div><div class="chart-h"><canvas id="ch-atcf"></canvas></div></div>
+          <div class="ctitle mb-1">After-Tax Cash Flow</div><div class="text-xs text-gray-400 mb-2">What the property puts in (green) or takes out of (red) your pocket each period, after all costs and tax. If it starts paying its own way within 30 years, that year is marked. Taxable result and tax effect are in the table below.</div><div class="chart-h"><canvas id="ch-atcf"></canvas></div></div>
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-1">Debt Coverage (NOI-based)</div>
           <div class="text-xs text-gray-400 mb-2">DSCR = net operating income ÷ debt service; ICR = NOI ÷ interest. Below the 1.0 line the rent doesn't cover the debt — the gap is funded from salary (normal for geared residential early on). Axis capped at 3× so the 1.0 line stays readable; late-year ICR runs above the cap.</div>
@@ -435,7 +435,9 @@
             <div class="ctitle mb-2">Rental Yield Progression</div><div class="chart-h"><canvas id="ch-yield"></canvas></div>
             <div id="yield-note" class="text-sm mt-2"></div></div>
           <div class="card" style="border-color:var(--border)">
-            <div class="ctitle mb-2">Break-Even (Cumulative ATCF)</div><div class="chart-h"><canvas id="ch-breakeven"></canvas></div>
+            <div class="ctitle mb-2">Your Cash Position Since Purchase</div>
+            <div class="text-xs text-gray-400 mb-2">Running total of after-tax cash. Red zone: net money you've put in from salary so far. Green zone: the property has paid it all back and is ahead.</div>
+            <div class="chart-h"><canvas id="ch-breakeven"></canvas></div>
             <div id="be-note" class="text-sm mt-2"></div></div>
         </div>
         <div class="card text-xs text-gray-500 leading-relaxed" style="border-color:var(--border)">
@@ -476,6 +478,7 @@ Chart.defaults.elements.bar.borderRadius=7;
 Chart.defaults.elements.bar.borderSkipped=false;
 Chart.defaults.elements.line.borderWidth=2.5;
 Chart.defaults.datasets.line.tension=.35;
+if(window.ChartDataLabels)Chart.register(window.ChartDataLabels); // plugin must be registered or every label silently no-ops
 Chart.defaults.plugins.datalabels={display:false}; // opt-in per chart
 // Refined editorial palette (muted, sophisticated — echoes the reference)
 const PAL={slate:'#55606E',steel:'#6C7A96',cream:'#C7D3EA',khaki:'#079247',olive:'#6C7A96',
@@ -826,16 +829,41 @@ function tabOverview(){
   ]},options:lineOpts()});
 
   const y1=RESULT.years[0];
-  chart('ch-y1bar',{type:'bar',data:{labels:['Year 1'],datasets:[
-    {label:'Rental Income',data:[y1.effective_rental],backgroundColor:PAL.khaki},
-    {label:'Interest',data:[-y1.interest],backgroundColor:PAL.terra},
-    {label:'Operating Expenses',data:[-y1.cash_expenses],backgroundColor:PAL.plum},
-    {label:'Depreciation (non-cash)',data:[-y1.depreciation],backgroundColor:PAL.steel},
-  ]},options:{indexAxis:'y',
-    plugins:{legend:{position:'bottom'},
-      datalabels:dl({display:ctx=>Math.abs(ctx.dataset.data[ctx.dataIndex])>3500,formatter:v=>fmtK(v)}),
-      tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt$(c.raw)}}},
-    scales:{x:{stacked:true,grid:{display:false},ticks:{callback:v=>fmtK(v)}},y:{stacked:true,grid:{display:false}}}}});
+  // Waterfall: rent → −interest → −cash costs → pre-tax → +tax effect (→ principal) → after-tax.
+  // Floating [start,end] bars; the running level carries between steps so the eye can follow.
+  {
+    const rent=y1.effective_rental, intr=y1.interest, opex=y1.cash_expenses,
+          tax=y1.ng_saving, atcf=y1.after_tax_cf;
+    const pretax=rent-intr-opex;
+    const resid=atcf-(pretax+tax);          // principal repayments on P&I loans
+    const steps=[
+      {l:'Rent in',        d:rent,   kind:'in'},
+      {l:'Interest',       d:-intr,  kind:'out'},
+      {l:'Cash expenses',  d:-opex,  kind:'out'},
+      {l:'Pre-tax position',sub:pretax},
+      {l:'Tax effect',     d:tax,    kind:tax>=0?'tax':'out'},
+      ...(Math.abs(resid)>1?[{l:'Principal',d:resid,kind:'out'}]:[]),
+      {l:'After-tax position',sub:atcf},
+    ];
+    let lvl=0; const bars=[],cols=[],deltas=[];
+    const KC={in:C.pos,out:C.neg,tax:C.teal};
+    steps.forEach(st=>{
+      if('sub' in st){bars.push([0,st.sub]);cols.push(C.navy);deltas.push(st.sub);}
+      else{bars.push([lvl,lvl+st.d]);cols.push(KC[st.kind]);deltas.push(st.d);lvl+=st.d;}
+      if('sub' in st)lvl=st.sub;
+    });
+    chart('ch-y1bar',{type:'bar',data:{labels:steps.map(st=>st.l),datasets:[
+      {data:bars,backgroundColor:cols,borderRadius:3,borderSkipped:false,barPercentage:.82}]},
+      options:{maintainAspectRatio:false,
+        plugins:{legend:{display:false},
+          datalabels:dl({anchor:'center',align:'center',
+            formatter:(v,ctx)=>{const d=deltas[ctx.dataIndex];return (d>0&&ctx.dataIndex>0?'+':'')+fmtK(d);}}),
+          tooltip:{callbacks:{label:c=>{const d=deltas[c.dataIndex];
+            return fmt$(d)+'  ('+fmt$(d/52)+'/wk)';}}}},
+        scales:{x:{grid:{display:false},ticks:{font:{size:10},maxRotation:28,minRotation:0}},
+          y:{grid:{color:'#eef2f7'},ticks:{callback:v=>fmtK(v)},
+             title:{display:true,text:'Year 1 cash ($)',color:'#94a3b8',font:{size:10}}}}}});
+  }
 
   // milestones
   const mil=[]; mil.push(['Purchase','Yr 0']);
@@ -894,11 +922,19 @@ function lineOpts(){return{
 let cfView='annual';
 function tabCashflow(){
   const Y=RESULT.years; const div=cfView==='annual'?1:cfView==='monthly'?12:52;
+  const firstPos=Y.findIndex(y=>y.after_tax_cf>=0);
   chart('ch-atcf',{type:'bar',data:{labels:YRS,datasets:[
-    {label:'After-Tax CF',data:Y.map(y=>y.after_tax_cf/div),backgroundColor:Y.map(y=>y.after_tax_cf>=0?C.pos:C.neg)},
-    {type:'line',label:'Net Taxable Rental',data:Y.map(y=>y.net_taxable/div),borderColor:C.navy,borderDash:[5,4],pointRadius:0,tension:.2},
-    {type:'line',label:'Tax effect (+saved / −paid)',data:Y.map(y=>y.ng_saving/div),borderColor:C.gold,pointRadius:0,tension:.2},
-  ]},options:lineOpts()});
+    {label:'After-Tax CF',data:Y.map(y=>y.after_tax_cf/div),
+     backgroundColor:Y.map(y=>y.after_tax_cf>=0?C.pos:C.neg),borderRadius:2},
+    ...(firstPos>0?[{type:'scatter',label:'First positive year',
+      data:[{x:firstPos,y:Y[firstPos].after_tax_cf/div}],pointRadius:5,pointHoverRadius:7,
+      backgroundColor:'#fff',borderColor:C.pos,borderWidth:2.5,
+      datalabels:{display:true,align:'top',offset:8,color:C.pos,font:{weight:'700',size:10},
+        formatter:()=>'pays its own way · Yr '+(firstPos+1)}}]:[]),
+  ]},options:{...lineOpts(),plugins:{...lineOpts().plugins,legend:{display:false},
+    tooltip:{mode:'index',intersect:false,callbacks:{
+      title:items=>'Year '+items[0].label,
+      label:c=>c.dataset.type==='scatter'?null:'  After-tax cashflow: '+fmt$(c.raw)}}}}});
   // Debt coverage: DSCR / ICR / stressed DSCR with the 1.0 survival line.
   chart('ch-coverage',{type:'line',data:{labels:YRS,datasets:[
     {label:'DSCR (NOI ÷ debt service)',data:Y.map(y=>y.dscr),borderColor:C.teal,pointRadius:0,borderWidth:2.5,spanGaps:true},
@@ -1145,9 +1181,28 @@ async function tabDeep(){
     options:{plugins:{legend:{position:'bottom',labels:{font:{size:10}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+c.raw.toFixed(1)+'%'}}},scales:{y:{ticks:{callback:v=>v.toFixed(1)+'%'}}}}});
   $('#yield-note').innerHTML=`By Year 15, yield on original purchase price reaches <b>${fmtPct(Y[14].gross_yield)}</b>.`;
 
-  chart('ch-breakeven',{type:'line',data:{labels:YRS,datasets:[
-    {label:'Cumulative ATCF',data:Y.map(y=>y.cum_atcf),borderColor:C.navy,fill:true,backgroundColor:'rgba(30,122,62,.12)',tension:.3,pointRadius:0}]},
-    options:lineOpts()});
+  {
+    const cum=Y.map(y=>y.cum_atcf);
+    const beIdx=cum.findIndex(v=>v>=0);
+    chart('ch-breakeven',{type:'line',data:{labels:YRS,datasets:[
+      {label:'Cumulative after-tax cash',data:cum,borderColor:C.navy,borderWidth:2.2,
+       tension:0,pointRadius:0,fill:'origin',
+       backgroundColor:c=>{const{ctx,chartArea:a,scales}=c.chart;if(!a)return 'rgba(0,0,0,0)';
+         const g=ctx.createLinearGradient(0,a.top,0,a.bottom);
+         const zy=Math.min(Math.max((scales.y.getPixelForValue(0)-a.top)/(a.bottom-a.top),0),1);
+         g.addColorStop(0,'rgba(30,122,62,.16)');g.addColorStop(zy,'rgba(30,122,62,.05)');
+         g.addColorStop(Math.min(zy+0.001,1),'rgba(192,57,43,.05)');g.addColorStop(1,'rgba(192,57,43,.16)');
+         return g;}},
+      ...(beIdx>0?[{type:'scatter',label:'Break-even',
+        data:[{x:beIdx,y:cum[beIdx]}],pointRadius:5,pointHoverRadius:7,
+        backgroundColor:'#fff',borderColor:C.pos,borderWidth:2.5,
+        datalabels:{display:true,align:'top',offset:8,color:C.pos,font:{weight:'700',size:10},
+          formatter:()=>'break-even · Yr '+(beIdx+1)}}]:[]),
+    ]},options:{...lineOpts(),plugins:{...lineOpts().plugins,legend:{display:false},
+      tooltip:{mode:'index',intersect:false,callbacks:{
+        title:items=>'Year '+items[0].label,
+        label:c=>c.dataset.type==='scatter'?null:'  Net cash position: '+fmt$(c.raw)}}}}});
+  }
   $('#be-note').innerHTML=RESULT.kpis.breakeven_year?`Property turns cash-flow positive in <b class="pos">Year ${RESULT.kpis.breakeven_year}</b>.`:'Does not turn cumulatively positive within 30 years (capital-growth play).';
 }
 function drawHeat(t,d){
