@@ -2156,7 +2156,14 @@ class PropertyModel:
             add("ok", f"Gross yield {gy*100:.1f}%")
 
         if y1["net_taxable"] < 0:
-            add("info", f"Negatively geared — combined NG saving ${y1['ng_saving']:,.0f}/yr")
+            gf_badge = (ng_acquired_before_cutoff(int(inp["year_of_purchase"]),
+                                                  int(inp.get("purchase_month", 6)))
+                        or inp.get("new_or_established") == "New")
+            if gf_badge:
+                add("info", f"Negatively geared — combined NG saving ${y1['ng_saving']:,.0f}/yr")
+            else:
+                add("info", f"Negatively geared — ${y1['ng_saving']:,.0f} saved in yr 1, then "
+                            "losses store up for sale (2026-27 rules)")
         else:
             add("warn", f"Positively geared — ${y1['net_taxable']:,.0f} taxable, tax payable")
 

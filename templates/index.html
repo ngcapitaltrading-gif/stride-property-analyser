@@ -299,6 +299,7 @@
 
       <section data-panel="tax" class="hidden space-y-4">
         <div id="tax-regime-note" class="card text-sm" style="border-color:var(--border)"></div>
+        <div id="ng-explainer" class="card" style="border-color:var(--border)"></div>
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-1">2026-27 Budget — Old vs New Regime</div>
           <div class="text-xs text-gray-400 mb-3">Impact of the negative-gearing &amp; CGT reforms on this property (applied automatically from purchase date &amp; new/established).</div>
@@ -697,7 +698,7 @@ const TIPS={
   'Gross Yield':'Annual rent as a share of the purchase price, before any costs.',
   'Net Yield':'Annual rent minus running costs, as a share of the purchase price.',
   'Loan / LVR':'Loan-to-value ratio — the loan as a share of the property value. Above 80% usually means paying LMI.',
-  'Combined NG Saving':'Negative gearing — tax saved because deductible costs exceed rent. From 2027-28 new purchases store the loss for sale instead.',
+  'Combined NG Saving':'Negative gearing — tax saved because deductible costs exceed rent. Purchases before 12 May 2026 (and new builds) keep offsetting salary; later established purchases store losses from FY2027-28 and release them at sale against the capital gain. See Tax & CGT tab for the full story.',
   'Weekly Holding':'What the property costs (or pays) you per week after rent, all expenses, loan payments and tax effects.',
   'After-Tax Cap Gain':'Profit on sale after selling costs and capital gains tax.',
   'Total Wealth':'Realized wealth at sale: net sale proceeds plus every year of after-tax rental cashflow.',
@@ -716,7 +717,7 @@ const GLOSS=[
   ['LVR','Loan ÷ property value. Above 80% usually triggers lenders mortgage insurance (LMI).'],
   ['Gross / net yield','Annual rent ÷ price, before / after running costs.'],
   ['Yield on cost','Net rent ÷ all-in cost including duty and fees.'],
-  ['Negative gearing','Deductible costs exceed rent; the loss cuts tax on salary. From 2027-28, new purchases store losses for use at sale instead.'],
+  ['Negative gearing','Deductible costs exceed rent. Pre-12-May-2026 purchases and new builds: the loss keeps cutting tax on salary. Established purchases after the cutoff: from FY2027-28 losses only offset property income — the unused balance is stored and released at sale against the capital gain (deferred, not lost).'],
   ['Div 43 / Div 40','Building depreciation (2.5%/yr of construction cost) / fixtures depreciation (not claimable on second-hand purchases).'],
   ['WDV','Written-down value — what remains of an asset still to depreciate.'],
   ['Exit cap rate','The rental yield a future buyer would price at — an alternative to pure growth compounding for the sale price.'],
@@ -962,9 +963,62 @@ function tabCashflow(){
 }
 
 // ─── TAX ───
+// ── Negative gearing explainer: the 2026-27 rules applied to THIS scenario ──
+function renderNgExplainer(td){
+  const el=$('#ng-explainer'); if(!el)return;
+  const sale=RESULT.meta?RESULT.meta.sale_year:10;
+  const Ys=(RESULT.years||[]).slice(0,sale);
+  const y1=Ys[0]||{};
+  const negYears=Ys.filter(y=>y.net_taxable<0).length;
+  const qYears=Ys.filter(y=>y.ng_quarantined).length;
+  const cls=RESULT.carried_loss_schedule||[];
+  const stored=cls.length?cls[Math.min(sale,cls.length)-1].carried_loss_balance:0;
+  const released=(RESULT.cgt&&RESULT.cgt.combined&&RESULT.cgt.combined.carried_loss_applied)||0;
+  const struct=(td.structure||'individual');
+  const rules=`<div class="grid gap-3 text-xs mb-3" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+    <div class="border rounded-lg p-3" style="border-color:var(--border)"><div class="font-bold mb-1" style="color:var(--teal)">1 · The cutoff</div>
+      Established properties bought after <b>7:30pm AEST, 12 May 2026</b> fall under the new rules. Bought earlier — or buying a brand-new build — keeps the old treatment.</div>
+    <div class="border rounded-lg p-3" style="border-color:var(--border)"><div class="font-bold mb-1" style="color:var(--teal)">2 · The quarantine</div>
+      From <b>FY2027-28</b>, rental losses on captured properties can only offset <b>property income</b> — they no longer reduce the tax on your salary each year.</div>
+    <div class="border rounded-lg p-3" style="border-color:var(--border)"><div class="font-bold mb-1" style="color:var(--teal)">3 · Not lost — stored</div>
+      Unused losses accumulate and are <b>released when you sell</b>, reducing the taxable capital gain. The benefit is deferred, not abolished.</div>
+  </div>`;
+  const chip=(l,v,sub)=>`<div class="border rounded-lg p-3" style="border-color:var(--border)">
+    <div class="text-[11px] text-gray-400 font-bold">${l}</div>
+    <div class="text-lg font-extrabold tnum">${v}</div><div class="text-[10px] text-gray-400">${sub}</div></div>`;
+  let body;
+  if(struct!=='individual'){
+    body=`<div class="text-sm">This model runs the <b>${struct.toUpperCase()}</b> structure, where rental losses were
+      <b>already quarantined inside the entity before the Budget reforms</b> — they carry forward against the entity's
+      future income rather than anyone's salary. The 2026-27 changes therefore make little practical difference here.</div>`;
+  }else if(negYears===0){
+    body=`<div class="text-sm"><b>This scenario is positively geared</b> — rent covers the deductible costs, so there is no
+      loss to negatively gear and the 2026-27 reform has nothing to bite on. You pay tax on the net rental profit instead.</div>`;
+  }else if(td.ng_grandfathered){
+    body=`<div class="text-sm mb-3"><b class="pos">Grandfathered.</b> This purchase is before the cutoff (or a new build), so
+      negative gearing works the old way for the entire hold: every loss year keeps reducing tax on salaries —
+      about <b>${fmt$(y1.ng_saving||0)}</b> combined in year 1.</div>`;
+  }else{
+    body=`<div class="text-sm mb-3"><b style="color:var(--teal)">The new rules apply to this purchase.</b>
+      Year 1 still offsets salary (quarantine begins FY2027-28), but after that
+      <b>${qYears} of your ${sale} held years</b> run at a loss with nothing claimable against salary.
+      Those losses aren't wasted — they build up and come back at sale, where they cut the taxable capital gain
+      in the CGT worksheet below.</div>
+    <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+      ${chip('Year-1 saving',fmt$(y1.ng_saving||0),'still offsets salary (pre-quarantine)')}
+      ${chip('Stored by sale',fmt$(stored),'accumulated quarantined losses')}
+      ${chip('Released at sale',fmt$(released),'applied against the capital gain')}
+    </div>`;
+  }
+  el.innerHTML=`<div class="ctitle mb-1">Negative Gearing — What the 2026-27 Rules Mean Here</div>
+    <div class="text-xs text-gray-400 mb-3">"Negative gearing" still means the same thing — deductible costs exceeding rent.
+    What changed is <b>where the loss can go</b>.</div>${rules}${body}`;
+}
+
 function tabTax(){
   const inv=RESULT.investors;
   const td=RESULT.tax_detail||{};
+  renderNgExplainer(td);
   // FY / regime note
   $('#tax-regime-note').innerHTML=`Tax brackets are applied <b>year by year</b> across the projection `+
     `(purchased ${td.fy_label_purchase||''}, sold ${td.fy_label_sale||''}). `+
