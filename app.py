@@ -23,7 +23,10 @@ import webbrowser
 from copy import deepcopy
 
 import numpy as np
-from flask import Flask, jsonify, request, render_template, send_file
+from flask import Flask, jsonify, request, render_template, send_file, redirect, url_for, abort
+
+import repayment_engine as rme
+import repayment_pdf as rpdf
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  CONSTANTS
@@ -3180,9 +3183,72 @@ def api_scenario_item(name):
         return jsonify({"name": safe, "inputs": json.load(f)})
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+#  CALCULATOR DISPATCH  (/?calc=<name>)
+# ─────────────────────────────────────────────────────────────────────────────
+# The Property Model lives at "/". Sibling calculators are selected with the
+# ?calc= query parameter so the whole suite shares one host and one embed
+# pattern. Retired names 301 to their replacement (browsers cache 301s, so a
+# retired name must never be reused for something else).
+CALCULATORS = {"repayment-model": "repayment_model.html"}
+CALC_ALIASES = {"repayments": "repayment-model"}
+
+
 @app.route("/")
 def index():
-    return render_template("index.html")
+    calc = request.args.get("calc")
+    if not calc:
+        return render_template("index.html")
+    if calc in CALC_ALIASES:
+        args = request.args.to_dict(flat=False)
+        args["calc"] = [CALC_ALIASES[calc]]
+        return redirect(url_for("index", **args), code=301)
+    template = CALCULATORS.get(calc)
+    if not template:
+        abort(404)
+    return render_template(template, embed=request.args.get("embed") == "1", public_mode=PUBLIC_MODE)
+
+
+@app.route("/api/repayment/defaults")
+def api_repayment_defaults():
+    return jsonify({"defaults": rme.RM_DEFAULTS, "validation": rme.RM_VALIDATION, "enums": rme.ENUMS,
+                    "stress_bps": rme.STRESS_BPS, "public_mode": PUBLIC_MODE})
+
+
+@app.route("/api/repayment/calculate", methods=["POST"])
+def api_repayment_calculate():
+    try:
+        inp = request.get_json(force=True) or {}
+        include_periods = bool(inp.pop("include_periods", False))
+        errs = rme.validate_inputs(inp)
+        if errs:
+            return _validation_error(errs)
+        return jsonify(rme.calculate(inp, include_periods=include_periods))
+    except rme.RepaymentInputError as e:
+        return _validation_error(e.fields)
+    except Exception as e:
+        return jsonify({"error": f"Calculation error: {e}"}), 200
+
+
+@app.route("/api/repayment/export_pdf", methods=["POST"])
+def api_repayment_export_pdf():
+    """Client-ready PDF report. ``prepared_for`` is an optional cover name: used once, never stored."""
+    try:
+        inp = request.get_json(force=True) or {}
+        prepared_for = rpdf.clean_prepared_for(inp.pop("prepared_for", ""))
+        inp.pop("include_periods", None)
+        errs = rme.validate_inputs(inp)
+        if errs:
+            return _validation_error(errs)
+        result = rme.calculate(inp, include_periods=False)
+        pdf = rpdf.build_repayment_pdf(inp, result, prepared_for)
+        from io import BytesIO
+        return send_file(BytesIO(pdf), as_attachment=True, download_name="repayment-report.pdf",
+                         mimetype="application/pdf")
+    except rme.RepaymentInputError as e:
+        return _validation_error(e.fields)
+    except Exception as e:
+        return jsonify({"error": f"Report error: {e}"}), 200
 
 
 @app.route("/api/defaults")

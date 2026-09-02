@@ -45,6 +45,12 @@ Notes for hosted use (`PUBLIC_MODE=1`, set automatically by `render.yaml`):
 - Free instances sleep after ~15 minutes idle; the first request wakes them
   (~30-60s — the page shows a "waking the server" message and retries itself).
 
+## Repayment Modeller
+
+A second calculator on the same app: `/?calc=repayment-model` (embed with `&embed=1`). The old
+`/?calc=repayments` route 301s to it. See [REPAYMENT_MODELLER.md](REPAYMENT_MODELLER.md) for
+what changed from the old calculator, the maths, URL keys and the Framer embed snippet.
+
 ## Tests
 
 ```bash
