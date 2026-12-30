@@ -1609,3 +1609,81 @@ def test_one_year_hold_across_reform_is_not_fully_discounted():
     r = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 12, "target_sale_year": 1}).run()
     assert r["cgt"]["combined"]["regime"] == "indexation_30min"
     assert "only on growth to 30 Jun 2027" in _cgt_health(r)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PORTFOLIO: 2026-27 NEGATIVE GEARING RULES
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _pf(*props, **cfg):
+    return app.PortfolioModel({"properties": [{**app.DEFAULTS, **p} for p in props],
+                               "portfolio": {"recycling_enabled": False, **cfg}})
+
+
+@pytest.mark.parametrize("over", [
+    {"acquisition_year": 2025, "purchase_month": 6},
+    {"acquisition_year": 2026, "purchase_month": 12},
+    {"acquisition_year": 2027, "purchase_month": 1},
+    {"acquisition_year": 2027, "purchase_month": 7},
+    {"acquisition_year": 2027, "purchase_month": 7, "new_or_established": "New"},
+    {"acquisition_year": 2027, "purchase_month": 7, "ownership_structure": "smsf"},
+    {"acquisition_year": 2027, "purchase_month": 7, "weekly_rent": 1100},   # loss turns to profit
+])
+def test_one_property_portfolio_matches_main_calculator(over):
+    single = app.PropertyModel({**over, "year_of_purchase": over["acquisition_year"]}).run()
+    port = _pf(over).run()
+    for y, t in zip(single["years"], port["timeline"]):
+        assert t["consolidated_after_tax_cf"] == pytest.approx(y["after_tax_cf"], abs=2)
+    assert port["assets"][0]["after_tax_cg"] == pytest.approx(single["kpis"]["after_tax_cg"], abs=5)
+    if over.get("ownership_structure") != "smsf":
+        peak = max(x["carried_loss_balance"] for x in single["carried_loss_schedule"])
+        assert port["kpis"]["peak_stored_losses"] == pytest.approx(peak, abs=5)
+
+
+def test_each_property_follows_its_own_purchase_date():
+    # Second property copies the first one's 2025 inputs but is bought in 2029.
+    port = _pf({"acquisition_year": 2025, "year_of_purchase": 2025},
+               {"acquisition_year": 2029, "year_of_purchase": 2025}).run()
+    t = {r["calendar_year"]: r for r in port["timeline"]}
+    assert t[2028]["stored_losses"] == 0
+    second = app.PropertyModel({"year_of_purchase": 2029}).run()["years"][0]
+    assert t[2029]["stored_losses"] == pytest.approx(-second["net_taxable"], abs=2)
+
+
+def test_stored_losses_offset_other_rental_profit():
+    loss = {"acquisition_year": 2028, "purchase_month": 7}
+    profit = {**loss, "weekly_rent": 1100, "deposit_pct": 0.40}
+    a = app.PropertyModel({**loss, "year_of_purchase": 2028}).run()["years"][0]["net_taxable"]
+    b = app.PropertyModel({**profit, "year_of_purchase": 2028}).run()["years"][0]["net_taxable"]
+    assert a < 0 < b < -a   # year 1: the loss is bigger than the other property's profit
+    y1 = _pf(loss, profit).run()["timeline"][0]
+    assert y1["ng_benefit"] == pytest.approx(0, abs=0.5)   # no tax on the profit, no salary offset
+    assert y1["stored_losses"] == pytest.approx(-(a + b), abs=2)
+
+
+def test_pooled_losses_reduce_first_gain_and_are_used_once():
+    early = {"acquisition_year": 2028, "purchase_month": 7, "target_sale_year": 3, "capital_growth_rate": 0.12}
+    late = {"acquisition_year": 2028, "purchase_month": 7, "target_sale_year": 10}
+    port = _pf(early, late).run()
+    alone = [_pf(p).run() for p in (early, late)]
+    # selling the first property uses the other one's stored losses too...
+    assert port["assets"][0]["after_tax_cg"] > alone[0]["assets"][0]["after_tax_cg"]
+    # ...so they are no longer there when the second is sold
+    assert port["assets"][1]["after_tax_cg"] < alone[1]["assets"][0]["after_tax_cg"]
+    # nothing is used twice: every dollar stored is applied, or left over at the end
+    m = _pf(early, late)
+    assets = m._build_assets()
+    ty = m._tax_by_year(assets, 2028, 2037)
+    stored = sum(-y["net_taxable"] for a, n in zip(assets, (3, 10)) for y in a["res"]["years"][:n]
+                 if y["net_taxable"] < 0)
+    applied = sum(a["res"]["cgt"][o]["carried_loss_applied"] for a in assets for o in ("inv1", "inv2"))
+    assert applied + ty[2037]["stored"] == pytest.approx(stored, abs=5)
+
+
+def test_land_tax_on_stored_loss_property_is_not_a_salary_deduction():
+    p = {"acquisition_year": 2028, "purchase_month": 7, "land_value": 900_000}
+    y1 = _pf(p).run()["timeline"][0]
+    assert y1["land_tax"] > 0
+    assert y1["ng_benefit"] == pytest.approx(0, abs=0.5)
+    bare = app.PropertyModel({"year_of_purchase": 2028, "purchase_month": 7}).run()["years"][0]["net_taxable"]
+    assert y1["stored_losses"] == pytest.approx(-bare + y1["land_tax"], abs=2)

@@ -1783,7 +1783,10 @@ class PropertyModel:
         inflation = float(inp["inflation_rate"])
         is_new_build = inp.get("new_or_established") == "New"
         force_old_cgt = bool(inp.get("_force_old_regime", False))
-        carried_at_sale = sy.get("carried_loss", 0.0)
+        # The portfolio passes each owner's POOLED balance: stored losses from any of their
+        # properties count against the gain on whichever one is sold.
+        carried_inv1, carried_inv2 = inp.get("_carried_at_sale") or (
+            sy.get("carried_loss", 0.0) * inv1_share, sy.get("carried_loss", 0.0) * inv2_share)
 
         def _cgt(cb, sp_price, sc, d43, d40, mtr, disc, pp_sh, closs):
             if force_old_cgt:
@@ -1799,13 +1802,13 @@ class PropertyModel:
 
         cgt_inv1 = _cgt(cost_base * inv1_share, sale_price * inv1_share, selling_costs * inv1_share,
                         div43_claimed * inv1_share, div40_recapture * inv1_share, mtr1_cgt, disc1,
-                        pp * inv1_share, carried_at_sale * inv1_share)
+                        pp * inv1_share, carried_inv1)
         cgt_inv2 = _cgt(cost_base * inv2_share, sale_price * inv2_share, selling_costs * inv2_share,
                         div43_claimed * inv2_share, div40_recapture * inv2_share, mtr2_cgt, disc2,
-                        pp * inv2_share, carried_at_sale * inv2_share)
+                        pp * inv2_share, carried_inv2)
         cgt_combined = _cgt(cost_base, sale_price, selling_costs, div43_claimed, div40_recapture,
                             mtr1_cgt * inv1_share + mtr2_cgt * inv2_share,
-                            disc1 * inv1_share + disc2 * inv2_share, pp, carried_at_sale)
+                            disc1 * inv1_share + disc2 * inv2_share, pp, carried_inv1 + carried_inv2)
         # Combined headline figures = sum of the two individual positions (more accurate).
         cgt_combined["cgt_tax"] = round(cgt_inv1["cgt_tax"] + cgt_inv2["cgt_tax"], 2)
         cgt_combined["recapture_tax"] = round(cgt_inv1["recapture_tax"] + cgt_inv2["recapture_tax"], 2)
@@ -2358,16 +2361,19 @@ def _portfolio_land_tax(land_by_state_by_owner, structure="individual", absentee
     total = 0.0
     by_owner = {"inv1": 0.0, "inv2": 0.0}
     by_state = {}
+    by_owner_state = {}
     for state, owners in land_by_state_by_owner.items():
         state_total = 0.0
         for owner, land in owners.items():
             lt = land_tax(land, state, structure, absentee)["land_tax"]
             by_owner[owner] += lt
+            by_owner_state[(owner, state)] = lt
             state_total += lt
         if state_total:
             by_state[state] = round(state_total, 2)
         total += state_total
-    return {"total": round(total, 2), "by_owner": by_owner, "by_state": by_state}
+    return {"total": round(total, 2), "by_owner": by_owner, "by_state": by_state,
+            "by_owner_state": by_owner_state}
 
 
 def serviceability_check(total_debt, avg_rate, gross_rent, pcfg, years_elapsed=0):
@@ -2434,17 +2440,15 @@ class PortfolioModel:
         health = []
 
         structure = pcfg.get("ownership_structure", "individual")
-        absentee = bool(pcfg.get("absentee_owner", False))
         land_tax_by_state_peak = {}
 
         struct_pools = structure == "individual"
+        tax_years = self._tax_by_year(assets, start, end)
 
         for c in range(start, end + 1):
             t = c - start
             pv = debt = gross_rent = noi = interest = principal = usable = pre_tax = 0.0
-            pooled = {"inv1": 0.0, "inv2": 0.0}
-            asset_ng_sum = 0.0   # structure-correct per-asset NG (used for entities)
-            land_by_state = {}   # state -> {inv1, inv2} aggregate land value this year
+            asset_ng_sum = 0.0   # structure-correct per-asset NG (entity-held assets)
             n_active = 0
             acq_cash = 0.0
             sale_proceeds = 0.0
@@ -2468,14 +2472,8 @@ class PortfolioModel:
                     if not selling_now:
                         usable += row["usable_equity"]
                     pre_tax += row["pre_tax_cf"]
-                    pooled["inv1"] += row["net_taxable"] * a["inv1_share"]
-                    pooled["inv2"] += row["net_taxable"] * a["inv2_share"]
-                    asset_ng_sum += row["ng_saving"]
-                    if self._aggregate_land and a["land_value"] > 0:
-                        lv = a["land_value"] * (1 + a["cap_growth"]) ** li
-                        st = land_by_state.setdefault(a["state"], {"inv1": 0.0, "inv2": 0.0})
-                        st["inv1"] += lv * a["inv1_share"]
-                        st["inv2"] += lv * a["inv2_share"]
+                    if not a["personal"]:
+                        asset_ng_sum += row["ng_saving"]
                     n_active += 1
                 if li == 0:  # acquisition year
                     acq_cash += a["cash_used"]
@@ -2488,25 +2486,22 @@ class PortfolioModel:
                     sale_proceeds += a["net_sale_proceeds"]
 
             # Portfolio land tax (aggregated per owner per state): a deductible cash cost.
-            land_tax_total = 0.0
-            if self._aggregate_land and land_by_state:
-                plt = _portfolio_land_tax(land_by_state, structure, absentee)
-                land_tax_total = plt["total"]
-                pooled["inv1"] -= plt["by_owner"]["inv1"]
-                pooled["inv2"] -= plt["by_owner"]["inv2"]
-                for st, amt in plt["by_state"].items():
-                    land_tax_by_state_peak[st] = max(land_tax_by_state_peak.get(st, 0), amt)
+            ty = tax_years[c]
+            land_tax_total = ty["land_tax"]
+            for st, amt in ty["land_tax_by_state"].items():
+                land_tax_by_state_peak[st] = max(land_tax_by_state_peak.get(st, 0), amt)
 
             if struct_pools:
                 # Individuals: pool all properties into one return per investor (bracket
                 # effects make summing per-asset NG wrong).
-                ng_benefit, ng_detail = _portfolio_tax_benefit(pooled, pcfg, year=c, years_elapsed=t)
+                # Any entity-held property stays off that return and brings its own figure.
+                ng_benefit, _ = _portfolio_tax_benefit(ty["personal"], pcfg, year=c, years_elapsed=t)
+                ng_benefit += asset_ng_sum
             else:
                 # Entities (SMSF/company/trust): flat rates mean no bracket pooling, and
                 # quarantine already applied per asset — the structure-correct figure IS
                 # the sum of each asset's NG value.
                 ng_benefit = asset_ng_sum
-                ng_detail = {"inv1": round(asset_ng_sum / 2, 2), "inv2": round(asset_ng_sum / 2, 2)}
             operating_atcf = pre_tax - land_tax_total + ng_benefit
             net_cf = operating_atcf + sale_proceeds - acq_cash
             cum_operating += operating_atcf
@@ -2537,6 +2532,7 @@ class PortfolioModel:
                 "total_principal": round(principal, 2),
                 "consolidated_pre_tax_cf": round(pre_tax, 2),
                 "ng_benefit": round(ng_benefit, 2),
+                "stored_losses": round(ty["stored"], 2),
                 "consolidated_after_tax_cf": round(operating_atcf, 2),
                 "cum_after_tax_cf": round(cum_operating, 2),
                 "sale_proceeds": round(sale_proceeds, 2),
@@ -2581,6 +2577,14 @@ class PortfolioModel:
             health.append({"level": "info",
                            "msg": f"Portfolio IRR {portfolio_irr*100:.1f}% vs benchmark {bench_ret*100:.1f}%"})
 
+        stored_peak = max(ty["stored_before_sales"] for ty in tax_years.values())
+        if stored_peak > 0.5:
+            left = timeline[-1]["stored_losses"]
+            health.append({"level": "info",
+                           "msg": f"2026-27 rules: up to ${stored_peak:,.0f} of losses stored instead of "
+                                  "offsetting salary, then used against rental profits and capital gains"
+                                  + (f" (${left:,.0f} still unused at the end)" if left > 0.5 else "")})
+
         kpis = {
             "n_properties": len(assets),
             "total_cash_invested": round(total_cash_invested, 2),
@@ -2598,6 +2602,7 @@ class PortfolioModel:
             "excess_vs_benchmark": round(final_wealth - benchmark_wealth, 2),
             "beats_benchmark": final_wealth > benchmark_wealth,
             "portfolio_land_tax": round(sum(r["land_tax"] for r in timeline), 2),
+            "peak_stored_losses": round(stored_peak, 2),
             "peak_annual_land_tax": round(max((r["land_tax"] for r in timeline), default=0), 2),
         }
 
@@ -2626,6 +2631,70 @@ class PortfolioModel:
             "meta": {"start_year": start, "end_year": end,
                      "recycling_enabled": bool(pcfg["recycling_enabled"])},
         }
+
+    def _tax_by_year(self, assets, start, end):
+        """
+        What reaches each owner's personal return every year under the 2026-27 rules, plus
+        land tax. Losses that can't offset salary go into one pool per owner, which is used
+        against profits from any of their rentals, then against the gain on each sale; what
+        is left carries forward (ITAA 1997 s 26-155 and s 102-5). Properties sold with a
+        pooled balance are re-run so their sale proceeds reflect it.
+        """
+        structure = self.pcfg.get("ownership_structure", "individual")
+        absentee = bool(self.pcfg.get("absentee_owner", False))
+        owners = ("inv1", "inv2")
+        pool = dict.fromkeys(owners, 0.0)
+        out = {}
+        for c in range(start, end + 1):
+            held = [(a, c - a["acq_year"]) for a in assets if 0 <= c - a["acq_year"] < a["sale_year"]]
+
+            land = {}   # state -> {inv1, inv2} aggregate land value this year
+            values = {}   # asset idx -> its land value this year
+            if self._aggregate_land:
+                for a, li in held:
+                    if a["land_value"] > 0:
+                        values[a["idx"]] = lv = a["land_value"] * (1 + a["cap_growth"]) ** li
+                        st = land.setdefault(a["state"], dict.fromkeys(owners, 0.0))
+                        for o in owners:
+                            st[o] += lv * a[o + "_share"]
+            plt = (_portfolio_land_tax(land, structure, absentee) if land
+                   else {"total": 0.0, "by_state": {}, "by_owner_state": {}})
+
+            personal = dict.fromkeys(owners, 0.0)
+            for o in owners:
+                profit = 0.0
+                for a, li in held:
+                    if not a["personal"]:
+                        continue
+                    row, share = a["res"]["years"][li], a[o + "_share"]
+                    net = row["net_taxable"] * share
+                    owned = values.get(a["idx"], 0.0) * share
+                    if owned:   # this property's slice of the owner's land tax in that state
+                        net -= plt["by_owner_state"][(o, a["state"])] * owned / land[a["state"]][o]
+                    if net >= 0:
+                        profit += net
+                    else:
+                        personal[o] += net * row["ng_open_share"]
+                        pool[o] -= net * (1 - row["ng_open_share"])
+                used = min(profit, pool[o])
+                pool[o] -= used
+                personal[o] += profit - used
+
+            before_sales = sum(pool.values())
+            for a, li in held:
+                if not a["personal"] or li != a["sale_year"] - 1:
+                    continue
+                own = a["res"]["years"][li]["carried_loss"]
+                if any(abs(pool[o] - own * a[o + "_share"]) > 1 for o in owners):
+                    a["res"] = PropertyModel({**a["run_pin"],
+                                              "_carried_at_sale": [pool[o] for o in owners]}).run()
+                    a["net_sale_proceeds"] = a["res"]["portfolio"]["net_sale_proceeds"]
+                for o in owners:
+                    pool[o] = a["res"]["cgt"][o].get("carried_loss_expired", 0.0)
+            out[c] = {"personal": personal, "stored_before_sales": before_sales,
+                      "stored": sum(pool.values()), "land_tax": plt["total"],
+                      "land_tax_by_state": plt["by_state"]}
+        return out
 
     def _build_assets(self):
         """
@@ -2662,6 +2731,7 @@ class PortfolioModel:
             if self._aggregate_land:
                 pin["_suppress_land_tax"] = True
             acq_year = int(p.get("acquisition_year", pin["year_of_purchase"]))
+            pin["year_of_purchase"] = acq_year   # the tax rules follow this property's own date
             label = p.get("label") or f"Property {len(assets) + 1}"
             deposit_source = p.get("deposit_source", "cash")
 
@@ -2699,7 +2769,8 @@ class PortfolioModel:
 
             assets.append({
                 "idx": idx, "label": label, "acq_year": acq_year,
-                "pin": pin, "res": res0,
+                "pin": pin, "run_pin": pin, "res": res0,
+                "personal": pin["ownership_structure"] == "individual",
                 "sale_year": res0["meta"]["sale_year"],
                 "inv1_share": res0["meta"]["inv1_share"],
                 "inv2_share": res0["meta"]["inv2_share"],
@@ -2719,6 +2790,7 @@ class PortfolioModel:
             local_inj = {int(k - a["acq_year"] + 1): v for k, v in inj.items()}
             pin = {**a["pin"], "amortisation": "monthly", "_balance_injections": local_inj}
             res = PropertyModel(pin).run()
+            a["run_pin"] = pin
             a["res"] = res
             a["net_sale_proceeds"] = res["portfolio"]["net_sale_proceeds"]
         return assets

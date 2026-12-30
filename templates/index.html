@@ -365,7 +365,7 @@
 
       <section data-panel="portfolio" class="hidden space-y-4">
         <div class="card" style="border-color:var(--border)">
-          <div class="text-xs text-gray-400 mb-3">Model a multi-property portfolio acquired over time. Smart money builds wealth by <b>recycling equity</b> from earlier properties into later deposits, gated by serviceability. Property 1 mirrors your main inputs.</div>
+          <div class="text-xs text-gray-400 mb-3">Model a multi-property portfolio acquired over time. Smart money builds wealth by <b>recycling equity</b> from earlier properties into later deposits, gated by serviceability. Property 1 mirrors your main inputs. Under the 2026-27 rules, losses that can't offset salary are pooled for each owner, then used against rental profits and capital gains across the portfolio.</div>
           <div class="flex items-center gap-4 flex-wrap mb-3 text-sm">
             <label class="flex items-center gap-1.5"><input type="checkbox" id="pf-recycle" checked class="w-4 h-4"> Equity recycling</label>
             <label class="flex items-center gap-1.5">Benchmark <input type="number" id="pf-bench" value="7.5" step="0.5" class="w-20 border rounded px-2 py-0.5 tnum" style="border-color:var(--border)">%</label>
@@ -493,6 +493,7 @@ const fmtRate=v=>(v*100).toFixed(2)+'%';
 const clsNum=v=>v<0?'neg':'pos';
 
 // ═══════════════════════ SIDEBAR DEFINITION ═══════════════════════
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const SECTIONS=[
  {t:'🏠 Property Details',c:'#262626',f:[
    ['property_address','Address','text'],['state','State','sel',['VIC','NSW','QLD','SA','WA','TAS','ACT','NT']],
@@ -500,7 +501,7 @@ const SECTIONS=[
    ['new_or_established','Status','sel',['Established',['New','New build']]],
    ['purchase_price','Purchase Price','cur'],
    ['year_of_purchase','Year of Purchase','int',null,'Established homes bought after 12 May 2026 fall under the new negative gearing rules.'],
-   ['purchase_month','Purchase Month','sel',['January','February','March','April','May','June','July','August','September','October','November','December'].map((m,i)=>[i+1,m])],
+   ['purchase_month','Purchase Month','sel',MONTHS.map((m,i)=>[i+1,m])],
    ['hold_period_years','Hold Period (yrs)','range'],
    ['first_home_buyer','First Home Buyer','bool'],['foreign_purchaser','Foreign Purchaser','bool']]},
  {t:'💰 Finance',c:'#214083',f:[
@@ -682,6 +683,7 @@ async function api(path, body){
 }
 
 async function calculate(){
+  pfMirror();
   $('#calc-status').innerHTML='<span class="spin"></span>';
   try{
     const d=await api('/api/calculate',INPUTS);
@@ -1321,6 +1323,17 @@ function pfInit(){
   if(PF_PROPS)return;
   PF_PROPS=[{...INPUTS,label:'Property 1',acquisition_year:INPUTS.year_of_purchase,deposit_source:'cash'}];
 }
+// Property 1 mirrors the main inputs, so keep it in step when they change.
+function pfMirror(){
+  if(PF_PROPS)Object.assign(PF_PROPS[0],INPUTS,{acquisition_year:INPUTS.year_of_purchase});
+}
+function pfConfig(){
+  const c={recycling_enabled:$('#pf-recycle').checked,
+    benchmark_return:parsePct('benchmark_return',parseFloat($('#pf-bench').value)||7.5)};
+  for(const i of ['inv1','inv2'])for(const f of ['other_income','private_health','hecs_debt'])c[i+'_'+f]=INPUTS[i+'_'+f];
+  c.income_growth_rate=INPUTS.income_growth_rate;
+  return c;
+}
 function pfRenderProps(){
   $('#pf-props').innerHTML=PF_PROPS.map((p,i)=>`<div class="border rounded p-2 text-xs" style="border-color:var(--border)">
     <div class="flex justify-between items-center mb-1"><b>${p.label||('Property '+(i+1))}</b>
@@ -1329,6 +1342,11 @@ function pfRenderProps(){
       <label class="flex flex-col">Price<input data-i="${i}" data-f="purchase_price" type="number" value="${p.purchase_price}" class="pf-f border rounded px-1 py-0.5 tnum" style="border-color:var(--border)"></label>
       <label class="flex flex-col">Weekly Rent<input data-i="${i}" data-f="weekly_rent" type="number" value="${p.weekly_rent}" class="pf-f border rounded px-1 py-0.5 tnum" style="border-color:var(--border)"></label>
       <label class="flex flex-col">Acq Year<input data-i="${i}" data-f="acquisition_year" type="number" value="${p.acquisition_year}" class="pf-f border rounded px-1 py-0.5 tnum" style="border-color:var(--border)"></label>
+      <label class="flex flex-col">Acq Month<select data-i="${i}" data-f="purchase_month" class="pf-f border rounded px-1 py-0.5" style="border-color:var(--border)">
+        ${MONTHS.map((m,j)=>`<option value="${j+1}" ${+p.purchase_month===j+1?'selected':''}>${m}</option>`).join('')}</select></label>
+      <label class="flex flex-col">Status<select data-i="${i}" data-f="new_or_established" class="pf-f border rounded px-1 py-0.5" style="border-color:var(--border)">
+        <option value="Established" ${p.new_or_established==='Established'?'selected':''}>Established</option>
+        <option value="New" ${p.new_or_established==='New'?'selected':''}>New build</option></select></label>
       <label class="flex flex-col">Deposit Source<select data-i="${i}" data-f="deposit_source" class="pf-f border rounded px-1 py-0.5" style="border-color:var(--border)">
         <option value="cash" ${p.deposit_source==='cash'?'selected':''}>Cash</option>
         <option value="released_equity" ${p.deposit_source==='released_equity'?'selected':''}>Released equity</option>
@@ -1336,11 +1354,7 @@ function pfRenderProps(){
     </div></div>`).join('');
 }
 async function pfRun(){
-  const body={properties:PF_PROPS,portfolio:{
-    recycling_enabled:$('#pf-recycle').checked,
-    benchmark_return:parsePct('benchmark_return',parseFloat($('#pf-bench').value)||7.5),
-    inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income,
-    inv1_private_health:INPUTS.inv1_private_health,inv2_private_health:INPUTS.inv2_private_health}};
+  const body={properties:PF_PROPS,portfolio:pfConfig()};
   const d=await api('/api/portfolio',body);
   if(d.error){$('#pf-kpis').innerHTML=`<div class="neg text-sm col-span-5">⚠ ${d.error}</div>`;return;}
   const k=d.kpis;
@@ -1374,9 +1388,7 @@ let pfMcBusy=false;
 async function pfMonteCarlo(){
   if(pfMcBusy)return; pfMcBusy=true;
   $('#pf-mc').innerHTML='<span class="spin"></span>';
-  const body={properties:PF_PROPS,portfolio:{recycling_enabled:$('#pf-recycle').checked,
-    benchmark_return:parsePct('benchmark_return',parseFloat($('#pf-bench').value)||7.5),
-    inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income},n:300};
+  const body={properties:PF_PROPS,portfolio:pfConfig(),n:300};
   const d=await api('/api/portfolio_montecarlo',body);
   $('#pf-mc').textContent='Run 300 sims'; pfMcBusy=false; if(d.error){$('#pf-mc-stats').innerHTML='<div class="neg text-sm col-span-4">⚠ '+d.error+'</div>';return;}
   const bins=28,mn=Math.min(...d.samples),mx=Math.max(...d.samples),w=(mx-mn)/bins||1,counts=new Array(bins).fill(0);
