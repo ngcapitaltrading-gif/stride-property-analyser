@@ -1491,3 +1491,69 @@ def test_complexity_pdf_has_glossary(client):
     assert "Glossary" in txt
     assert "Internal rate of return" in txt
     assert "Debt service cover ratio" in txt
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PURCHASE-DATE DEFAULT, ONGOING WEEKLY COST, CGT LABELS, LICENCE LINE
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _cgt_health(r):
+    return next(h["msg"] for h in r["health"] if h["msg"].startswith("Held "))
+
+
+def test_served_defaults_are_dated_today(client):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone(timedelta(hours=10)))
+    d = client.get("/api/defaults").get_json()["defaults"]
+    assert (d["year_of_purchase"], d["purchase_month"]) == (now.year, now.month)
+    starter = client.get("/api/portfolio_defaults").get_json()["starter_property"]
+    assert starter["acquisition_year"] == now.year
+    assert app.DEFAULTS["year_of_purchase"] == 2025   # engine baseline stays reproducible
+
+
+def test_part_typed_year_is_rejected(client):
+    err = client.post("/api/calculate", json={"year_of_purchase": 202}).get_json()["error"]
+    assert "between 2000 and 2060" in err
+
+
+def test_ongoing_weekly_cost_reported_when_saving_stops():
+    k = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 12}).run()
+    assert k["kpis"]["weekly_holding_ongoing"] == pytest.approx(k["years"][1]["after_tax_cf"] / 52, abs=0.01)
+    assert k["kpis"]["weekly_holding_ongoing"] < k["kpis"]["weekly_holding_cost"]
+    assert k["kpis"]["weekly_ongoing_fy"] == "FY2027-28"
+
+
+@pytest.mark.parametrize("over", [
+    {"year_of_purchase": 2025},                                  # grandfathered
+    {"year_of_purchase": 2026, "purchase_month": 12, "new_or_established": "New"},
+    {"year_of_purchase": 2027},                                  # year 1 already excludes it
+])
+def test_no_ongoing_cost_when_year_one_is_representative(over):
+    assert app.PropertyModel(over).run()["kpis"]["weekly_holding_ongoing"] is None
+
+
+@pytest.mark.parametrize("over,expected", [
+    ({"year_of_purchase": 2024, "target_sale_year": 2}, "eligible for 50% CGT discount"),
+    ({"year_of_purchase": 2026, "purchase_month": 12}, "50% CGT discount only on growth to 30 Jun 2027"),
+    ({"year_of_purchase": 2028}, "no CGT discount; inflation-indexed cost base and a 30% minimum tax"),
+    ({"year_of_purchase": 2028, "ownership_structure": "company"}, "no CGT discount; inflation-indexed cost base instead"),
+])
+def test_cgt_label_matches_rules(over, expected):
+    assert expected in _cgt_health(app.PropertyModel(over).run())
+
+
+def test_new_build_electing_old_method_is_labelled_and_adds_up():
+    r = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 12, "new_or_established": "New"}).run()
+    w, c = r["cgt_worksheet"], r["cgt"]["combined"]
+    assert w["elected"] == "old"
+    assert w["regime_label"] == "50% discount (new-build election)"
+    assert c["taxable_capital_gain"] == pytest.approx(c["gross_cg"] / 2, abs=1)
+    assert not any("indexed" in li["label"] for li in w["lines"])
+    assert r["tax_detail"]["ng_grandfathered"] and r["tax_detail"]["ng_exempt_new_build"]
+
+
+@pytest.mark.parametrize("path", ["/", "/?calc=repayment-model"])
+def test_licence_line(client, path):
+    html = client.get(path).get_data(as_text=True)
+    assert "Australian Credit Licence 390261" in html
+    assert "240557" not in html

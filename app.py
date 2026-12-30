@@ -21,6 +21,7 @@ import threading
 import time
 import webbrowser
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from flask import Flask, jsonify, request, render_template, send_file, redirect, url_for, abort
@@ -280,6 +281,17 @@ DEFAULTS = {
     "marginal_rate_override": 0,
 }
 
+
+def current_defaults():
+    """
+    DEFAULTS as served to the browser, with the purchase dated today (AEST). DEFAULTS
+    itself stays fixed as the engine's reproducible baseline; a new visitor is modelling
+    a purchase they would make now, so must land on the tax rules that apply now.
+    """
+    today = datetime.now(timezone(timedelta(hours=10)))
+    return {**DEFAULTS, "year_of_purchase": today.year, "purchase_month": today.month}
+
+
 # Validation rules for the frontend
 VALIDATION = {
     "purchase_price":    {"min": 50000, "max": 20000000, "step": 1000, "type": "currency"},
@@ -316,6 +328,7 @@ VALIDATION = {
     "rate_spike_rate":   {"min": 0.0, "max": 0.20, "step": 0.0025, "type": "pct"},
     "company_tax_rate":  {"min": 0.25, "max": 0.30, "step": 0.05, "type": "pct"},
     "weekly_rent_if_renting": {"min": 0, "max": 5000, "step": 5, "type": "currency"},
+    "year_of_purchase":  {"min": 2000, "max": 2060, "step": 1, "type": "year"},
     "purchase_month":    {"min": 1, "max": 12, "step": 1, "type": "int"},
     "inv1_super_contribution": {"min": 0, "max": 100000, "step": 1000, "type": "currency"},
     "inv2_super_contribution": {"min": 0, "max": 100000, "step": 1000, "type": "currency"},
@@ -501,6 +514,39 @@ def effective_tax_rate(income, medicare_rate, structure, company_tax_rate=0.30, 
     sp = structure_params(structure, company_tax_rate)
     return sp["flat_tax_rate"] if sp["flat_tax_rate"] is not None \
         else marginal_rate(income, medicare_rate, year=year)
+
+
+def cgt_treatment(acquisition_year, hold_years, is_new_build=False, discount=0.50,
+                  min_tax_applies=True, elected=None, force_old=False):
+    """
+    Plain-English CGT treatment for a sale after `hold_years`: the single source for every
+    label on screen and in the exports. Mirrors cgt_calculation_apportioned's branches.
+    `elected` is the new-build election ("old"/"new") when known; None = not yet worked out.
+    """
+    pct = f"{discount * 100:.3g}%"
+    sale_year_cal = int(acquisition_year) + int(hold_years) - 1
+    min_tax = " + 30% min tax" if min_tax_applies else ""
+    min_tax_long = " and a 30% minimum tax" if min_tax_applies else ""
+
+    if force_old or sale_year_cal < CGT_REGIME_CHANGE_YEAR:
+        if discount <= 0:
+            return {"short": "None", "label": "No CGT discount", "long": "no CGT discount"}
+        return {"short": f"✓ {pct}", "label": f"{pct} discount",
+                "long": f"eligible for {pct} CGT discount"}
+    if is_new_build and discount > 0 and elected != "new":
+        if elected == "old":
+            return {"short": f"✓ {pct} (new build)", "label": f"{pct} discount (new-build election)",
+                    "long": f"new build, so the {pct} CGT discount still applies"}
+        return {"short": f"{pct} or indexed (new build)",
+                "label": f"New build: better of {pct} discount or indexation",
+                "long": f"new build: the better of the {pct} CGT discount or indexation"}
+    if int(acquisition_year) < CGT_REGIME_CHANGE_YEAR and discount > 0:
+        return {"short": f"{pct} to Jun 2027, then indexed",
+                "label": f"{pct} discount to 30 Jun 2027, then indexation{min_tax}",
+                "long": f"{pct} CGT discount only on growth to 30 Jun 2027, then an "
+                        f"inflation-indexed cost base{min_tax_long}"}
+    return {"short": "Indexed, no discount", "label": f"Indexation{min_tax}",
+            "long": f"no CGT discount; inflation-indexed cost base{min_tax_long} instead"}
 
 
 def ng_acquired_before_cutoff(year_of_purchase, purchase_month=6):
@@ -1104,11 +1150,13 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
 
     new_method_tax = pre_tax + post_tax
 
+    taxable = (pre_gain - loss_vs_pre) * (1 - discount) + (post_gain - loss_vs_post)
     elected = None
     if is_new_build:
         elected = "old" if old_method_tax <= new_method_tax else "new"
         cgt_tax = min(old_method_tax, new_method_tax)
         if elected == "old":
+            taxable = old_taxable
             losses_applied = old_losses_applied
             losses_expired = carried_loss - old_losses_applied
 
@@ -1128,8 +1176,7 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
         "recapture_tax": round(recapture_tax, 2),
         "cgt_discount_applied": discount,
         "discount_eligible": hold_years >= 1,
-        "taxable_capital_gain": round((pre_gain - loss_vs_pre) * (1 - discount)
-                                      + (post_gain - loss_vs_post), 2),
+        "taxable_capital_gain": round(taxable, 2),
         "cgt_tax": round(cgt_tax, 2),
         "after_tax_cg": round(after_tax_cg, 2),
         "carried_loss_applied": round(losses_applied, 2),
@@ -1141,7 +1188,8 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
         "post_tax": round(post_tax, 2),
         "value_at_2027": round(value_2027, 2),
         "indexed_cost_base": round(indexed_cb, 2),
-        "min_tax_applied": min_tax_applies and post_gain > 0 and mtr < CGT_MIN_TAX_RATE,
+        "min_tax_applied": (min_tax_applies and post_gain > 0 and mtr < CGT_MIN_TAX_RATE
+                            and elected != "old"),
         "elected": elected,
         "old_method_tax": round(old_method_tax, 2),
         "new_method_tax": round(new_method_tax, 2),
@@ -1736,6 +1784,18 @@ class PropertyModel:
             if _k in cgt_inv1 and _k in cgt_inv2:
                 cgt_combined[_k] = round(cgt_inv1[_k] + cgt_inv2[_k], 2)
 
+        # One set of words for the CGT rules, used by every label. A new-build election is
+        # only named when both owners elect the same way.
+        applied_discount = disc1 * inv1_share + disc2 * inv2_share
+        elections = {cgt_inv1.get("elected"), cgt_inv2.get("elected")}
+        election = elections.pop() if len(elections) == 1 else None
+
+        def _treatment(hold, elected=None):
+            return cgt_treatment(proj.acquisition_year, hold, is_new_build, applied_discount,
+                                 structure in ("individual", "trust"), elected, force_old_cgt)
+
+        treatment = _treatment(sale_year, election)
+
         # ── Old-vs-new regime comparison (2026-27 Budget reforms vs pre-budget) ──
         ng_benefit_new = sum(years_out[i]["ng_saving"] for i in range(sale_year))
         after_tax_cg_new = cgt_combined["after_tax_cg"]
@@ -1754,7 +1814,7 @@ class PropertyModel:
                 "cg_impact": round(after_tax_cg_new - after_tax_cg_old, 2),
                 "total_impact": round((ng_benefit_new - ng_benefit_old)
                                       + (after_tax_cg_new - after_tax_cg_old), 2),
-                "reforms_apply": not proj.grandfathered,
+                "reforms_apply": not (proj.grandfathered or is_new_build),
             }
 
         # ── Portfolio metrics ──
@@ -1860,6 +1920,10 @@ class PropertyModel:
 
         # KPI summary
         y1 = years_out[0]
+        # When the salary offset stops part-way through the hold, year 1 flatters the weekly
+        # cost, so also report the first year without it.
+        first_q = next((yo for yo in years_out[:sale_year] if yo["ng_quarantined"]), None)
+        ongoing = first_q if first_q and y1["ng_saving"] > 0 and not y1["ng_quarantined"] else None
         kpis = {
             "purchase_price": pp,
             "loan_amount": loan_amount,
@@ -1871,6 +1935,9 @@ class PropertyModel:
             "net_yield": round(y1["net_yield"], 4),
             "combined_ng_saving": y1["ng_saving"],
             "weekly_holding_cost": round(y1["after_tax_cf"] / 52, 2),
+            "weekly_holding_ongoing": round(ongoing["after_tax_cf"] / 52, 2) if ongoing else None,
+            "weekly_ongoing_fy": (f"FY{ongoing['calendar_year']}-"
+                                  f"{(ongoing['calendar_year'] + 1) % 100:02d}") if ongoing else None,
             "sale_price": sale_price,
             "after_tax_cg": cgt_combined["after_tax_cg"],
             "irr": round(irr_val, 4) if irr_val is not None else None,
@@ -1905,11 +1972,12 @@ class PropertyModel:
 
         # ── Tax analysis tools ──
         tax_schedule = self._tax_position_schedule(inp, years_out, sale_year)
-        cgt_worksheet = self._cgt_worksheet(cgt_combined, cgt_inv1, cgt_inv2, sale_year_cal)
+        cgt_worksheet = self._cgt_worksheet(cgt_combined, sale_year_cal, treatment, election,
+                                            applied_discount, structure in ("individual", "trust"))
         carried_loss_schedule = self._carried_loss_schedule(years_out, sale_year)
 
         # health checks
-        health = self._health_checks(inp, lvr, kpis, acq, y1, sale_year)
+        health = self._health_checks(inp, lvr, kpis, acq, y1, sale_year, treatment)
 
         fy_label = f"FY{sale_year_cal}-{(sale_year_cal + 1) % 100:02d}"
         return {
@@ -1933,13 +2001,16 @@ class PropertyModel:
             "tax_detail": {
                 "land_tax_y1": expenses[0].get("land_tax", 0),
                 "structure": structure,
-                "applied_cgt_discount": round(disc1 * inv1_share + disc2 * inv2_share, 4),
+                "applied_cgt_discount": round(applied_discount, 4),
+                "cgt_treatment": treatment,
+                "cgt_treatment_by_year": [_treatment(h)["short"] for h in range(1, 31)],
                 "applied_tax_rate": round(mtr1_cgt * inv1_share + mtr2_cgt * inv2_share, 4),
                 "borrowing_cost_y1": years_out[0].get("borrowing_cost", 0),
                 "bracket_year": int(proj.acquisition_year),
                 "fy_label_purchase": f"FY{proj.acquisition_year}-{(proj.acquisition_year + 1) % 100:02d}",
                 "fy_label_sale": fy_label,
-                "ng_grandfathered": proj.grandfathered,
+                "ng_grandfathered": proj.grandfathered or is_new_build,   # keeps the old NG rules
+                "ng_exempt_new_build": is_new_build and not proj.grandfathered,
                 "cgt_regime": cgt_combined.get("regime"),
             },
             "portfolio": {
@@ -2064,9 +2135,10 @@ class PropertyModel:
                 })
         return out
 
-    def _cgt_worksheet(self, combined, inv1, inv2, sale_year_cal):
+    def _cgt_worksheet(self, combined, sale_year_cal, treatment, election, discount, min_tax):
         """Tool 2 — ordered CGT worksheet incl. the pre/post-1Jul2027 apportionment."""
         c = combined
+        disc = f"{discount * 100:.3g}% discount" if discount > 0 else "no discount"
         lines = [
             ("Sale price", c["sale_price"]),
             ("Less selling costs", -c["selling_costs"]),
@@ -2078,15 +2150,19 @@ class PropertyModel:
         ]
         if c.get("carried_loss_applied", 0) > 0:
             lines.append(("Less carried-forward rental losses applied", -c["carried_loss_applied"]))
-        if c.get("regime") == "indexation_30min":
+        if c.get("regime") == "indexation_30min" and election != "old":
+            if int(self.inp["year_of_purchase"]) < CGT_REGIME_CHANGE_YEAR:
+                lines += [
+                    (f"Gain to 30 Jun 2027 ({disc})", c.get("pre_gain", 0)),
+                    ("  tax on that portion", c.get("pre_tax", 0)),
+                ]
             lines += [
-                ("Gain to 1 Jul 2027 (50% discount)", c.get("pre_gain", 0)),
-                ("  tax on pre-2027 portion", c.get("pre_tax", 0)),
-                ("Gain after 1 Jul 2027 (indexed, 30% min)", c.get("post_gain", 0)),
-                ("  tax on post-2027 portion", c.get("post_tax", 0)),
+                (f"Gain from 1 Jul 2027 (indexed{', 30% min' if min_tax else ''})", c.get("post_gain", 0)),
+                ("  tax on that portion", c.get("post_tax", 0)),
             ]
         else:
-            lines.append(("Taxable capital gain (after 50% discount)", c["taxable_capital_gain"]))
+            lines.append((f"Taxable capital gain ({'after ' if discount > 0 else ''}{disc})",
+                          c["taxable_capital_gain"]))
         if c.get("carried_loss_expired", 0) > 0.5:
             lines.append(("Carried losses unused (expire with sale)", -c["carried_loss_expired"]))
         lines += [
@@ -2097,14 +2173,12 @@ class PropertyModel:
         ]
         return {
             "regime": c.get("regime"),
-            "regime_label": {"discount_50": "50% discount", "pre2027": "50% discount (sold pre-2027)",
-                             "indexation_30min": "Indexation + 30% min tax (apportioned)"}.get(
-                                 c.get("regime"), c.get("regime")),
+            "regime_label": treatment["label"],
             "sale_fy": f"FY{sale_year_cal}-{(sale_year_cal + 1) % 100:02d}",
-            "min_tax_applied": c.get("min_tax_applied", False),
+            "min_tax_applied": c.get("min_tax_applied", False) and election != "old",
             "value_at_2027": c.get("value_at_2027"),
             "indexed_cost_base": c.get("indexed_cost_base"),
-            "elected": inv1.get("elected"),
+            "elected": election,
             "lines": [{"label": l, "amount": round(v, 2)} for l, v in lines],
         }
 
@@ -2126,7 +2200,7 @@ class PropertyModel:
             prev = bal
         return out
 
-    def _health_checks(self, inp, lvr, kpis, acq, y1, sale_year):
+    def _health_checks(self, inp, lvr, kpis, acq, y1, sale_year, treatment):
         checks = []
 
         def add(level, msg):
@@ -2164,6 +2238,8 @@ class PropertyModel:
                         or inp.get("new_or_established") == "New")
             if gf_badge:
                 add("info", f"Negatively geared — combined NG saving ${y1['ng_saving']:,.0f}/yr")
+            elif y1["ng_quarantined"]:
+                add("info", "Negatively geared — no salary tax saving; losses store up for sale")
             else:
                 add("info", f"Negatively geared — ${y1['ng_saving']:,.0f} saved in yr 1, then "
                             "losses store up for sale (2026-27 rules)")
@@ -2179,10 +2255,8 @@ class PropertyModel:
         if inp.get("foreign_purchaser", False):
             add("warn", "Foreign purchaser additional duty applies")
 
-        if sale_year >= 1:
-            add("ok", f"Held {sale_year}yr — eligible for 50% CGT discount")
-        else:
-            add("warn", "Held <12 months — no CGT discount")
+        add("ok" if treatment["short"].startswith("✓") else "info",
+            f"Held {sale_year}yr — {treatment['long']}")
 
         if abs(float(inp["inv1_other_income"]) - float(inp["inv2_other_income"])) > 40000:
             add("info", "Income disparity >$40k — consider split optimisation")
@@ -3065,6 +3139,7 @@ def validate_inputs(inp):
         if not (rule["min"] <= v <= rule["max"]):
             lo, hi = rule["min"], rule["max"]
             fmt = ((lambda x: f"{x*100:g}%") if rule.get("type") == "pct"
+                   else (lambda x: f"{x:.0f}") if rule.get("type") == "year"
                    else (lambda x: f"{x:,.0f}" if abs(x) >= 1000 else f"{x:g}"))
             errors.append({"key": key, "msg": f"{human(key)} must be between {fmt(lo)} and {fmt(hi)}"})
 
@@ -3253,15 +3328,16 @@ def api_repayment_export_pdf():
 
 @app.route("/api/defaults")
 def api_defaults():
-    return jsonify({"defaults": DEFAULTS, "validation": VALIDATION, "scenarios": SCENARIOS,
+    return jsonify({"defaults": current_defaults(), "validation": VALIDATION, "scenarios": SCENARIOS,
                     "stress_tests": {k: v["label"] for k, v in STRESS_TESTS.items()},
                     "public_mode": PUBLIC_MODE})
 
 
 @app.route("/api/portfolio_defaults")
 def api_portfolio_defaults():
-    starter = {**DEFAULTS, "label": "Property 1",
-               "acquisition_year": DEFAULTS["year_of_purchase"], "deposit_source": "cash"}
+    defaults = current_defaults()
+    starter = {**defaults, "label": "Property 1",
+               "acquisition_year": defaults["year_of_purchase"], "deposit_source": "cash"}
     return jsonify({"portfolio_defaults": PORTFOLIO_DEFAULTS, "starter_property": starter})
 
 
@@ -3763,7 +3839,9 @@ def build_pdf(inp, result):
         # hero stat strip
         heroes = [
             ("AFTER-TAX IRR", pct(k.get("irr_levered")), "levered, on your cash"),
-            ("WEEKLY POSITION", f"{money(k['weekly_holding_cost'])}/wk", "year-1 after tax"),
+            ("WEEKLY POSITION", f"{money(k['weekly_holding_cost'])}/wk",
+             (f"year 1; {money(k['weekly_holding_ongoing'])}/wk from {k['weekly_ongoing_fy']}"
+              if k.get("weekly_holding_ongoing") is not None else "year-1 after tax")),
             (f"WEALTH AT YEAR {sale_year}", kilo(R.get("property_terminal_wealth", 0)),
              "net proceeds + banked cashflow"),
         ]
@@ -3784,9 +3862,9 @@ def build_pdf(inp, result):
         canvas.line(2.2 * cm, 4.4 * cm, W - 2.2 * cm, 4.4 * cm)
         canvas.setFillColor(colors.HexColor("#8FA1B3"))
         canvas.setFont("Helvetica", 7)
-        canvas.drawString(2.2 * cm, 3.9 * cm,
-                          "Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557), credit representative of Yellow Brick Road Finance.")
-        canvas.drawString(2.2 * cm, 3.5 * cm,
+        canvas.drawString(2.2 * cm, 3.9 * cm, rpdf.ATTRIBUTION_LINES[0])
+        canvas.drawString(2.2 * cm, 3.55 * cm, rpdf.ATTRIBUTION_LINES[1])
+        canvas.drawString(2.2 * cm, 3.05 * cm,
                           "General information and education only - not financial, taxation, investment, legal or credit advice. "
                           "Projections are assumption-driven estimates.")
         canvas.restoreState()
@@ -3817,7 +3895,7 @@ def build_pdf(inp, result):
         canvas.setFillColor(INK2)
         canvas.setFont("Helvetica", 6.6)
         canvas.drawString(1.8 * cm, 0.95 * cm,
-                          "Stride Loans Pty Ltd · ABN 43 695 325 430 · ACL 240557 · General information only - "
+                          f"{rpdf.FOOTER_ENTITY} · General information only - "
                           "not financial, taxation or credit advice.")
         canvas.setFont("Helvetica-Bold", 7)
         canvas.setFillColor(NAVY)
@@ -3860,7 +3938,9 @@ def build_pdf(inp, result):
     story.append(stat_tiles([
         ("Purchase price", money(k["purchase_price"]), f"{full['state']} · {full['new_or_established']}"),
         ("Cash invested", money(k["cash_invested"]), f"deposit + costs at {pct(k['lvr'], 0)} LVR"),
-        ("Weekly position", f"{money(k['weekly_holding_cost'])}/wk", "year-1, after tax"),
+        ("Weekly position", f"{money(k['weekly_holding_cost'])}/wk",
+         (f"year 1 only; {money(k['weekly_holding_ongoing'])}/wk from {k['weekly_ongoing_fy']}"
+          if k.get("weekly_holding_ongoing") is not None else "year-1, after tax")),
         ("NG tax saving", money(k["combined_ng_saving"]) + ng_period,
          "year 1, both investors" if ng_flow_years >= sale_year else ng_note),
         ("IRR - levered", pct(k.get("irr_levered")), f"unlevered {pct(k.get('irr_unlevered'))}"),
@@ -4101,11 +4181,13 @@ def build_pdf(inp, result):
     story += section("Tax Analysis", "Year-aware brackets and the 2026-27 reforms")
     gf = td.get("ng_grandfathered")
     story.append(callout(
-        "Negative gearing: GRANDFATHERED - full deductibility retained." if gf else
+        f"Negative gearing: {'NEW BUILD' if td.get('ng_exempt_new_build') else 'GRANDFATHERED'} - "
+        "full deductibility retained." if gf else
         "The 2026-27 Budget negative-gearing reform APPLIES to this purchase.",
-        (f"Purchased {td.get('fy_label_purchase', '')} (before the 12 May 2026 cutoff), sold "
-         f"{td.get('fy_label_sale', '')}. Losses keep offsetting salaries; the CGT reform still "
-         f"applies to gains accruing after 1 July 2027." if gf else
+        (f"Purchased {td.get('fy_label_purchase', '')} "
+         f"({'exempt as a new build' if td.get('ng_exempt_new_build') else 'before the 12 May 2026 cutoff'}), sold "
+         f"{td.get('fy_label_sale', '')}. Losses keep offsetting salaries. CGT at sale: "
+         f"{td['cgt_treatment']['long']}." if gf else
          f"Purchased {td.get('fy_label_purchase', '')}, sold {td.get('fy_label_sale', '')}. From "
          f"FY2027-28, losses are quarantined to property income and the capital gain at sale; the "
          f"carried-loss schedule below tracks every dollar until it is recovered.")))
@@ -4148,7 +4230,7 @@ def build_pdf(inp, result):
     badge = f"Regime: <b>{w.get('regime_label', '')}</b>"
     if w.get("min_tax_applied"):
         badge += " &nbsp;·&nbsp; the 30% minimum tax binds"
-    if w.get("elected"):
+    if w.get("elected") == "new":
         badge += f" &nbsp;·&nbsp; new-build election: <b>{w.get('elected')} method</b>"
     story.append(Paragraph(badge, st["body"]))
     wl_rows = []

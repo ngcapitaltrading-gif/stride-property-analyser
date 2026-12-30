@@ -33,9 +33,13 @@ import repayment_engine as rme
 
 _BRAND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand")
 
-ATTRIBUTION = ("Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557), "
-               "credit representative of Yellow Brick Road Finance.")
-FOOTER_LINE = ("Stride Loans Pty Ltd · ABN 43 695 325 430 · ACL 240557 · General information only - "
+# Same licence wording as the strideloans.com.au footer; app.py's PDF reuses these.
+# Two lines because the full sentence is wider than the cover page.
+ATTRIBUTION_LINES = ("Stride Loans Pty Ltd (ABN 43 695 325 430) is an authorised credit representative of",
+                     "Yellow Brick Road Aggregation Pty Ltd (ACN 138 789 161), Australian Credit Licence 390261.")
+ATTRIBUTION = " ".join(ATTRIBUTION_LINES)
+FOOTER_ENTITY = "Stride Loans Pty Ltd · ABN 43 695 325 430 · Credit rep. of ACL 390261"
+FOOTER_LINE = (f"{FOOTER_ENTITY} · General information only - "
                "estimates, not credit assistance or a credit quote under the NCCP Act.")
 DISCLAIMER = (
     "This report is produced by the Stride Loans Repayment Modeller from the figures shown on the "
@@ -372,8 +376,9 @@ def build_repayment_pdf(inp, result, prepared_for=None):
         canvas.line(2.2 * cm, 4.4 * cm, W - 2.2 * cm, 4.4 * cm)
         canvas.setFillColor(colors.HexColor("#8FA1B3"))
         canvas.setFont("Helvetica", 7)
-        canvas.drawString(2.2 * cm, 3.9 * cm, ATTRIBUTION)
-        canvas.drawString(2.2 * cm, 3.5 * cm,
+        canvas.drawString(2.2 * cm, 3.9 * cm, ATTRIBUTION_LINES[0])
+        canvas.drawString(2.2 * cm, 3.55 * cm, ATTRIBUTION_LINES[1])
+        canvas.drawString(2.2 * cm, 3.05 * cm,
                           "General information only - estimates from the figures entered, not credit assistance "
                           "or a credit quote under the NCCP Act. Excludes fees, charges and lender policy.")
         canvas.restoreState()
@@ -398,7 +403,7 @@ def build_repayment_pdf(inp, result, prepared_for=None):
         canvas.setLineWidth(0.8)
         canvas.line(1.8 * cm, 1.35 * cm, W - 1.8 * cm, 1.35 * cm)
         canvas.setFillColor(INK2)
-        canvas.setFont("Helvetica", 6.6)
+        canvas.setFont("Helvetica", 6)   # sized to clear the page number
         canvas.drawString(1.8 * cm, 0.95 * cm, FOOTER_LINE)
         canvas.setFont("Helvetica-Bold", 7)
         canvas.setFillColor(NAVY)

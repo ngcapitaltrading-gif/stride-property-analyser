@@ -194,7 +194,7 @@ story += [
          "negative gearing and may elect the old 50% CGT discount; established purchases after 12 May 2026 "
          "have losses quarantined from FY2027-28 (see Section 5)."],
         ["Purchase Price", "$750,000", "Contract price. Drives duty, loan, yields and growth."],
-        ["Year / Month of Purchase", "2025 / 6", "Sets the calendar timeline: which tax brackets apply each year "
+        ["Year / Month of Purchase", "Today", "Sets the calendar timeline: which tax brackets apply each year "
          "and whether you're before or after the 7:30pm 12 May 2026 grandfathering cutoff."],
         ["Hold Period", "10 yrs", "Default analysis horizon (the sale-year slider can override)."],
         ["First Home Buyer / Foreign", "Off", "Stamp-duty concession / foreign purchaser surcharge."],

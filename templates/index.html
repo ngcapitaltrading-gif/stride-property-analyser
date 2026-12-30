@@ -214,7 +214,7 @@
       <button id="scenDel" class="text-xs px-2 py-1.5 rounded border neg" style="border-color:var(--border)" title="Delete selected">🗑</button>
     </div>
     <div id="sidebar-sections"></div>
-    <div class="p-3 text-[10px] text-gray-400 leading-tight">Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557), credit representative of Yellow Brick Road Finance. General information only — not financial, tax or credit advice.</div>
+    <div class="p-3 text-[10px] text-gray-400 leading-tight">Stride Loans Pty Ltd (ABN 43 695 325 430) is an authorised credit representative of Yellow Brick Road Aggregation Pty Ltd (ACN 138 789 161), Australian Credit Licence 390261. General information only — not financial, tax or credit advice.</div>
   </aside>
   <!-- ─────────── MAIN ─────────── -->
   <main class="flex-1 overflow-y-auto">
@@ -368,7 +368,7 @@
           <div class="text-xs text-gray-400 mb-3">Model a multi-property portfolio acquired over time. Smart money builds wealth by <b>recycling equity</b> from earlier properties into later deposits, gated by serviceability. Property 1 mirrors your main inputs.</div>
           <div class="flex items-center gap-4 flex-wrap mb-3 text-sm">
             <label class="flex items-center gap-1.5"><input type="checkbox" id="pf-recycle" checked class="w-4 h-4"> Equity recycling</label>
-            <label class="flex items-center gap-1.5">Benchmark <input type="number" id="pf-bench" value="0.075" step="0.005" class="w-20 border rounded px-2 py-0.5 tnum" style="border-color:var(--border)"></label>
+            <label class="flex items-center gap-1.5">Benchmark <input type="number" id="pf-bench" value="7.5" step="0.5" class="w-20 border rounded px-2 py-0.5 tnum" style="border-color:var(--border)">%</label>
             <button id="pf-add" class="px-3 py-1 text-xs rounded text-white" style="background:var(--teal)">+ Add property</button>
             <button id="pf-run" class="px-3 py-1 text-xs rounded text-white" style="background:var(--navy)">Recalculate portfolio</button>
           </div>
@@ -443,7 +443,7 @@
         </div>
         <div class="card text-xs text-gray-500 leading-relaxed" style="border-color:var(--border)">
           <div class="font-bold text-sm mb-1" style="color:var(--navy)">Legislative References &amp; Disclaimer</div>
-          Negative Gearing s.8-1 ITAA 1997 (TR 93/32) · Div 43 Capital Works (2.5%) · Div 40 Plant &amp; Equipment (s.40-27 post-May-2017) · CGT 50% Discount s.115-A · Cost Base s.110-25/45 · Depreciation Recapture s.40-285/295 · PAYG Variation s.15-15 · Medicare Levy Act 1986 · Part IVA s.177 ITAA 1936.<br><br>
+          Negative Gearing s.8-1 ITAA 1997 (TR 93/32) · Div 43 Capital Works (2.5%) · Div 40 Plant &amp; Equipment (s.40-27 post-May-2017) · CGT Discount Div 115 (gains to 30 Jun 2027) · Cost Base s.110-25/45 · Depreciation Recapture s.40-285/295 · PAYG Variation s.15-15 · Medicare Levy Act 1986 · Part IVA s.177 ITAA 1936.<br><br>
           This model is for educational and illustrative purposes only. It does not constitute financial, taxation, investment or legal advice. Tax outcomes depend on individual circumstances. Results are estimates only. Always consult a registered tax agent (RTA), solicitor and licensed financial adviser (AFSL holder) before making investment decisions. Tax settings current as legislated at July 2026, including the 2026-27 Federal Budget property measures (some pending final legislation).
         </div>
       </section>
@@ -497,9 +497,10 @@ const SECTIONS=[
  {t:'🏠 Property Details',c:'#262626',f:[
    ['property_address','Address','text'],['state','State','sel',['VIC','NSW','QLD','SA','WA','TAS','ACT','NT']],
    ['property_type','Type','sel',['House','Apartment','Townhouse','Villa','Duplex','Land']],
-   ['new_or_established','Status','sel',['Established','New']],
-   ['purchase_price','Purchase Price','cur'],['year_of_purchase','Year of Purchase','int'],
-   ['purchase_month','Purchase Month','int'],
+   ['new_or_established','Status','sel',['Established',['New','New build']]],
+   ['purchase_price','Purchase Price','cur'],
+   ['year_of_purchase','Year of Purchase','int',null,'Established homes bought after 12 May 2026 fall under the new negative gearing rules.'],
+   ['purchase_month','Purchase Month','sel',['January','February','March','April','May','June','July','August','September','October','November','December'].map((m,i)=>[i+1,m])],
    ['hold_period_years','Hold Period (yrs)','range'],
    ['first_home_buyer','First Home Buyer','bool'],['foreign_purchaser','Foreign Purchaser','bool']]},
  {t:'💰 Finance',c:'#214083',f:[
@@ -539,11 +540,11 @@ const SECTIONS=[
  {t:'👥 Investors & Co-Ownership',c:'#262626',f:[
    ['inv1_name','Inv 1 Name','text'],['inv1_other_income','Inv 1 Income','cur'],
    ['inv1_hecs_debt','Inv 1 HECS','bool'],['inv1_private_health','Inv 1 Private Health','bool'],
-   ['inv1_cgt_discount','Inv 1 CGT Disc','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
+   ['inv1_cgt_discount','Inv 1 CGT Disc (gains to Jun 2027)','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
    ['inv1_super_contribution','Inv 1 Concess. Super','cur'],
    ['inv2_name','Inv 2 Name','text'],['inv2_other_income','Inv 2 Income','cur'],
    ['inv2_hecs_debt','Inv 2 HECS','bool'],['inv2_private_health','Inv 2 Private Health','bool'],
-   ['inv2_cgt_discount','Inv 2 CGT Disc','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
+   ['inv2_cgt_discount','Inv 2 CGT Disc (gains to Jun 2027)','sel',[['0.5','50% Individual'],['0.3333','33.3% SMSF'],['0','0% Company']]],
    ['inv2_super_contribution','Inv 2 Concess. Super','cur'],
    ['ownership_type','Ownership','sel',['Tenants in Common','Joint Tenants']],
    ['inv1_ownership_pct','Inv 1 Ownership %','range']]},
@@ -560,7 +561,8 @@ const SECTIONS=[
 ];
 
 // Inputs shown in Quick mode — everything else keeps its default underneath.
-const ESSENTIAL=new Set(['property_address','state','property_type','purchase_price','weekly_rent',
+const ESSENTIAL=new Set(['property_address','state','property_type','purchase_price',
+  'year_of_purchase','purchase_month','new_or_established','weekly_rent',
   'deposit_pct','loan_type','interest_rate','hold_period_years',
   'inv1_other_income','inv2_other_income','inv1_ownership_pct','ownership_type']);
 
@@ -583,6 +585,21 @@ function buildSidebar(){
   });
 }
 
+// Percentages are typed as percentages (6.87) and stored as decimals (0.0687).
+const pctDisp=v=>+(v*100).toFixed(4);
+// Where the allowed range rules out tiny percentages (e.g. interest 1-15%), 0.0687 can only
+// mean 6.87%, so the old decimal style still works there.
+function parsePct(key,x){
+  const r=VALIDATION[key]||{};
+  return (r.min>0&&x/100<r.min&&x>=r.min&&x<=r.max)?x:+(x/100).toFixed(8);
+}
+function pctNote(key,x,v){
+  const r=VALIDATION[key]||{};
+  if(r.min!=null&&(v<r.min||v>r.max))return [`Enter a percentage from ${pctDisp(r.min)} to ${pctDisp(r.max)}.`,true];
+  if(v===x&&x!==0)return [`Read as ${pctDisp(v)}%.`,false];
+  if(x>0&&x<=0.2)return [`That is ${x}%. For ${pctDisp(x)}%, type ${pctDisp(x)}.`,true];
+  return ['',false];
+}
 function field([key,label,type,opts,hint]){
   const v=INPUTS[key]; const val=VALIDATION[key]||{};
   const wrap=document.createElement('div');
@@ -604,7 +621,9 @@ function field([key,label,type,opts,hint]){
       <input id="${fid}" type="range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${v}" class="w-full" aria-label="${label}">`;
   } else if(type==='pct'){
     inner=`<div class="fld-row">${lab}<span class="field-num" id="pv-${key}">${fmtRate(v)}</span></div>
-      <input id="${fid}" type="number" data-k="${key}" step="${val.step||0.0005}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
+      <div class="relative mt-0.5"><input id="${fid}" type="number" inputmode="decimal" data-k="${key}" data-t="pct" step="${pctDisp(val.step||0.0005)}" value="${pctDisp(v)}" aria-describedby="note-${key}" class="w-full border rounded pl-2 pr-7 py-1 text-sm tnum" style="border-color:var(--border)">
+        <span class="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">%</span></div>
+      <div class="fld-hint" id="note-${key}" role="status"></div>`;
   } else if(type==='cur'){
     inner=`<div class="fld-row">${lab}<span class="field-num" id="pv-${key}">${fmt$(v)}</span></div>
       <input id="${fid}" type="number" data-k="${key}" step="${val.step||100}" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
@@ -626,12 +645,24 @@ function onInput(e){
   if(el.type==='checkbox')v=el.checked;
   else if(el.type==='number'||el.type==='range')v=parseFloat(el.value);
   else v=el.value;
-  if((el.type==='number'||el.type==='range')&&isNaN(v))return;
+  const isPct=el.dataset.t==='pct';
+  if((el.type==='number'||el.type==='range')&&isNaN(v)){
+    if(isPct&&e.type==='change')el.value=pctDisp(INPUTS[k]);   // left blank: show what is still in use
+    return;
+  }
+  if(isPct){
+    const x=v; v=parsePct(k,x);
+    if(e.type==='input'){
+      const [msg,bad]=pctNote(k,x,v), n=$('#note-'+k);
+      n.textContent=msg; n.classList.toggle('neg',bad);
+    }else el.value=pctDisp(v);
+    if(v===INPUTS[k])return;
+  }
   INPUTS[k]=v;
   $('#example-banner').classList.add('hidden');
   // live preview
   if($('#rg-'+k)){const vd=(VALIDATION[k]?.type==='pct')?fmtPct(v):v; $('#rg-'+k).textContent=vd;}
-  if($('#pv-'+k)){const t=document.querySelector(`[data-k="${k}"]`); $('#pv-'+k).textContent=(t.step<1&&v<1)?fmtRate(v):fmt$(v);}
+  if($('#pv-'+k))$('#pv-'+k).textContent=isPct?fmtRate(v):fmt$(v);
   clearTimeout(debTimer); debTimer=setTimeout(calculate,300);
 }
 
@@ -762,6 +793,11 @@ function ngSubLabel(){
   if(firstQ) return 'quarantined — none vs salary';
   return 'positively geared — no offset';
 }
+function weeklySub(k,usual){
+  // Year 1 can include a salary tax saving that stops on 1 Jul 2027: say what it costs after.
+  return k.weekly_holding_ongoing==null?usual
+    :`year 1 only, then <b class="${clsNum(k.weekly_holding_ongoing)}" style="font-size:12px">${fmt$(k.weekly_holding_ongoing)}/wk</b> <span style="white-space:nowrap">from ${k.weekly_ongoing_fy}</span>`;
+}
 function renderKpis(){
   const k=RESULT.kpis, p=prevKpis;
   const tr=(a,b)=>(b===undefined||b===null)?0:(a>b?1:a<b?-1:0);
@@ -770,7 +806,7 @@ function renderKpis(){
     const diff=(R.property_terminal_wealth!=null&&R.benchmark_terminal_wealth!=null)
       ?R.property_terminal_wealth-R.benchmark_terminal_wealth:null;
     $('#kpi-strip').innerHTML=[
-      kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk','out of pocket after tax',clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
+      kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk',weeklySub(k,'out of pocket after tax'),clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
       kpiCard('IRR',k.irr!=null?fmtPct(k.irr):'—','annual return on your cash','pos',tr(k.irr,p.irr),C.teal),
       kpiCard('Total Wealth',fmt$(k.total_wealth),'at sale: proceeds + rent cashflow','pos',tr(k.total_wealth,p.total_wealth),C.gold),
       diff==null?kpiCard('Vs Index','—','run to compare','',0,PAL.steel)
@@ -784,7 +820,7 @@ function renderKpis(){
     kpiCard('Gross Yield',fmtPct(k.gross_yield),'on purchase','',tr(k.gross_yield,p.gross_yield),PAL.khaki),
     kpiCard('Net Yield',fmtPct(k.net_yield),'after costs',clsNum(k.net_yield),tr(k.net_yield,p.net_yield),k.net_yield<0?C.neg:C.pos),
     kpiCard('Combined NG Saving',fmt$(k.combined_ng_saving),ngSubLabel(),'pos',tr(k.combined_ng_saving,p.combined_ng_saving),C.pos),
-    kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk','after-tax',clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
+    kpiCard('Weekly Holding',fmt$(k.weekly_holding_cost)+'/wk',weeklySub(k,'after-tax'),clsNum(k.weekly_holding_cost),tr(k.weekly_holding_cost,p.weekly_holding_cost),k.weekly_holding_cost<0?C.neg:C.pos),
     kpiCard('Sale Price',fmt$(k.sale_price),'Yr '+RESULT.meta.sale_year,'',tr(k.sale_price,p.sale_price),PAL.steel),
     kpiCard('After-Tax Cap Gain',fmt$(k.after_tax_cg),'net of CGT','pos',tr(k.after_tax_cg,p.after_tax_cg),C.gold),
     kpiCard('IRR',k.irr!=null?fmtPct(k.irr):'—','annualised','pos',tr(k.irr,p.irr),C.teal),
@@ -995,17 +1031,17 @@ function renderNgExplainer(td){
     body=`<div class="text-sm"><b>This scenario is positively geared</b> — rent covers the deductible costs, so there is no
       loss to negatively gear and the 2026-27 reform has nothing to bite on. You pay tax on the net rental profit instead.</div>`;
   }else if(td.ng_grandfathered){
-    body=`<div class="text-sm mb-3"><b class="pos">Grandfathered.</b> This purchase is before the cutoff (or a new build), so
+    body=`<div class="text-sm mb-3"><b class="pos">${td.ng_exempt_new_build?'Exempt as a new build.':'Grandfathered.'}</b> This purchase is ${td.ng_exempt_new_build?'a new build':'before the cutoff'}, so
       negative gearing works the old way for the entire hold: every loss year keeps reducing tax on salaries —
       about <b>${fmt$(y1.ng_saving||0)}</b> combined in year 1.</div>`;
   }else{
     body=`<div class="text-sm mb-3"><b style="color:var(--teal)">The new rules apply to this purchase.</b>
-      Year 1 still offsets salary (quarantine begins FY2027-28), but after that
-      <b>${qYears} of your ${sale} held years</b> run at a loss with nothing claimable against salary.
+      ${y1.ng_quarantined?'':'Year 1 still offsets salary (quarantine begins FY2027-28), but after that '}
+      <b>${qYears} of your ${sale} held years</b> fall under the quarantine, with no loss claimable against salary.
       Those losses aren't wasted — they build up and come back at sale, where they cut the taxable capital gain
       in the CGT worksheet below.</div>
     <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
-      ${chip('Year-1 saving',fmt$(y1.ng_saving||0),'still offsets salary (pre-quarantine)')}
+      ${chip('Year-1 saving',fmt$(y1.ng_saving||0),y1.ng_quarantined?'quarantined from the start':'still offsets salary (pre-quarantine)')}
       ${chip('Stored by sale',fmt$(stored),'accumulated quarantined losses')}
       ${chip('Released at sale',fmt$(released),'applied against the capital gain')}
     </div>`;
@@ -1023,7 +1059,7 @@ function tabTax(){
   $('#tax-regime-note').innerHTML=`Tax brackets are applied <b>year by year</b> across the projection `+
     `(purchased ${td.fy_label_purchase||''}, sold ${td.fy_label_sale||''}). `+
     `Bottom bracket: 16% to FY2025-26, 15% FY2026-27, 14% FY2027-28+. `+
-    `<b>2026-27 Budget:</b> negative gearing ${td.ng_grandfathered?'<span class="pos">grandfathered</span> (full deductibility retained)':'reform applies (established post-12 May 2026 → losses quarantined from FY2027-28)'}; `+
+    `<b>2026-27 Budget:</b> negative gearing ${td.ng_grandfathered?`<span class="pos">${td.ng_exempt_new_build?'new build, exempt':'grandfathered'}</span> (full deductibility retained)`:'reform applies (established post-12 May 2026 → losses quarantined from FY2027-28)'}; `+
     `CGT on sale: <b>${(RESULT.cgt_worksheet||{}).regime_label||''}</b>.`;
 
   // Old vs new regime comparison
@@ -1061,15 +1097,17 @@ function tabTax(){
 
   const c=RESULT.cgt.combined;
   let steps;
-  if(c.regime==='indexation_30min'){
+  const cw=RESULT.cgt_worksheet||{}, dPct=pctDisp(td.applied_cgt_discount||0).toFixed(0);
+  if(c.regime==='indexation_30min'&&cw.elected!=='old'){
     steps=[['Sale Price',c.sale_price,'t'],['Selling Costs',-c.selling_costs,'n'],['Net Proceeds',c.net_proceeds,'s'],
       ['Less Cost Base',-c.cost_base,'n'],['Less Div43',-c.div43_claimed,'n'],['Gross Capital Gain',c.gross_cg,'s'],
-      ['Pre-2027 Tax (50% disc)',-(c.pre_tax||0),'n'],['Post-2027 Tax (indexed, 30% min)',-(c.post_tax||0),'n'],
+      ...(c.pre_gain>0?[[`Tax on gain to Jun 2027 (${dPct}% disc)`,-(c.pre_tax||0),'n']]:[]),
+      ['Tax on gain from Jul 2027 (indexed)',-(c.post_tax||0),'n'],
       ['Div40 Recapture Tax',-c.recapture_tax,'n'],['After-Tax Cap Gain',c.after_tax_cg,'s']];
   } else {
     steps=[['Sale Price',c.sale_price,'t'],['Selling Costs',-c.selling_costs,'n'],['Net Proceeds',c.net_proceeds,'s'],
       ['Less Cost Base',-c.cost_base,'n'],['Less Div43 (cost base)',-c.div43_claimed,'n'],['Gross Capital Gain',c.gross_cg,'s'],
-      ['Less 50% Discount',-(c.gross_cg-c.taxable_capital_gain),'n'],['Taxable Gain',c.taxable_capital_gain,'s'],
+      [`Less ${dPct}% Discount`,-(c.gross_cg-c.taxable_capital_gain),'n'],['Taxable Gain',c.taxable_capital_gain,'s'],
       ['CGT Tax',-c.cgt_tax,'n'],['Div40 Recapture Tax',-c.recapture_tax,'n'],['After-Tax Cap Gain',c.after_tax_cg,'s']];
   }
   chart('ch-cgt',{type:'bar',data:{labels:steps.map(s=>s[0]),datasets:[{data:steps.map(s=>s[1]),
@@ -1079,7 +1117,7 @@ function tabTax(){
   // CGT worksheet
   const w=RESULT.cgt_worksheet;
   if(w){
-    $('#cgt-regime-badge').innerHTML=`<span class="px-2 py-0.5 rounded bg-emerald-50 pos">${w.regime_label}</span>${w.min_tax_applied?' <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700">30% min tax binds</span>':''}${w.elected?` <span class="text-gray-400">(new build elects ${w.elected})</span>`:''}`;
+    $('#cgt-regime-badge').innerHTML=`<span class="px-2 py-0.5 rounded bg-emerald-50 pos">${w.regime_label}</span>${w.min_tax_applied?' <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700">30% min tax binds</span>':''}${w.elected==='new'?` <span class="text-gray-400">(new build elects ${w.elected})</span>`:''}`;
     $('#cgt-worksheet').innerHTML=w.lines.map(li=>taxRow(li.label,fmt$(li.amount),li.amount<0?'neg':'')).join('');
   }
 
@@ -1107,7 +1145,7 @@ function renderSellSlider(){
   const sale=y.property_value;
   $('#sell-result').innerHTML=[
     ['Sale Price',fmt$(sale)],['Property Value',fmt$(y.property_value)],['Equity',fmt$(y.equity)],
-    ['Cum. ATCF',fmt$(y.cum_atcf)],['CGT Discount',yr>=1?'✓ 50%':'✗ None']
+    ['Cum. ATCF',fmt$(y.cum_atcf)],['CGT Discount',((RESULT.tax_detail||{}).cgt_treatment_by_year||[])[yr-1]||'—']
   ].map(([l,v])=>`<div><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
 }
 
@@ -1301,7 +1339,7 @@ function pfRenderProps(){
 async function pfRun(){
   const body={properties:PF_PROPS,portfolio:{
     recycling_enabled:$('#pf-recycle').checked,
-    benchmark_return:parseFloat($('#pf-bench').value)||0.075,
+    benchmark_return:parsePct('benchmark_return',parseFloat($('#pf-bench').value)||7.5),
     inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income,
     inv1_private_health:INPUTS.inv1_private_health,inv2_private_health:INPUTS.inv2_private_health}};
   const d=await api('/api/portfolio',body);
@@ -1338,7 +1376,7 @@ async function pfMonteCarlo(){
   if(pfMcBusy)return; pfMcBusy=true;
   $('#pf-mc').innerHTML='<span class="spin"></span>';
   const body={properties:PF_PROPS,portfolio:{recycling_enabled:$('#pf-recycle').checked,
-    benchmark_return:parseFloat($('#pf-bench').value)||0.075,
+    benchmark_return:parsePct('benchmark_return',parseFloat($('#pf-bench').value)||7.5),
     inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income},n:300};
   const d=await api('/api/portfolio_montecarlo',body);
   $('#pf-mc').textContent='Run 300 sims'; pfMcBusy=false; if(d.error){$('#pf-mc-stats').innerHTML='<div class="neg text-sm col-span-4">⚠ '+d.error+'</div>';return;}
@@ -1397,17 +1435,19 @@ async function tabRisk(){
   // Structure summary (from the main RESULT)
   const td=RESULT.tax_detail||{};
   const sg=[['Structure',(td.structure||'individual').toUpperCase()],
-    ['CGT Discount',fmtPct(td.applied_cgt_discount||0,1)],
+    ['CGT Discount',(td.cgt_treatment||{}).short||'—'],
     ['Tax Rate (CGT)',fmtPct(td.applied_tax_rate||0,1)],
     ['Land Tax (Yr1)',fmt$(td.land_tax_y1||0)],
     ['Loan Setup Costs Ded. (Yr 1 of 5)',fmt$(td.borrowing_cost_y1||0),
      `LMI ${fmt$((RESULT.acquisition||{}).lmi||0)} + establishment ${fmt$(INPUTS.loan_establishment||0)} + other ${fmt$(INPUTS.other_borrowing_costs||0)}, spread over 5 years (s25-25)`]];
   $('#structure-grid').innerHTML=sg.map(([l,v,t])=>`<div${t?` title="${t}"`:''}><div class="text-[11px] text-gray-400">${l}</div><div class="font-bold tnum">${v}</div></div>`).join('');
   $('#structure-note').innerHTML={
-    individual:'Losses offset your personal income now; 50% CGT discount on sale.',
-    smsf:'Losses quarantined in the fund; income taxed at 15%; 33⅓% CGT discount.',
-    trust:'Losses trapped in the trust (carried forward); distributions taxed at beneficiary rates; 50% discount.',
-    company:'No CGT discount; flat company tax rate; losses carried forward.'}[td.structure||'individual'];
+    individual:td.ng_grandfathered?'Losses offset your personal income each year.'
+      :((RESULT.years||[])[0]||{}).ng_quarantined?'Losses are stored and used at sale rather than offsetting your salary.'
+      :'Losses offset your salary only until 30 Jun 2027, then are stored and used at sale.',
+    smsf:'Losses quarantined in the fund; income taxed at 15%.',
+    trust:'Losses trapped in the trust (carried forward); distributions taxed at beneficiary rates.',
+    company:'Flat company tax rate; losses carried forward.'}[td.structure||'individual']+` CGT at sale: ${(td.cgt_treatment||{}).long||''}.`;
 }
 
 // ═══════════════════════ EVENTS ═══════════════════════
@@ -1569,7 +1609,7 @@ function showDisclaimer(){
     <div class="text-sm text-gray-600 space-y-2">
       <p>This analyser is provided by <b>Stride Loans</b> as <b>general information and education only</b>. It is not financial, taxation, investment, legal or credit advice, does not consider your circumstances, and is not an offer of credit, a loan approval or a rate quote. Projections are assumption-driven estimates, not predictions.</p>
       <p><b>Your privacy:</b> nothing you enter is stored on the server. Calculations run per request and are discarded; saved scenarios live only in your own browser.</p>
-      <p>Before acting, obtain advice from a registered tax agent and a licensed adviser. Stride Loans Pty Ltd (ABN 43 695 325 430, ACL 240557) is a credit representative of Yellow Brick Road Finance.</p>
+      <p>Before acting, obtain advice from a registered tax agent and a licensed adviser. Stride Loans Pty Ltd (ABN 43 695 325 430) is an authorised credit representative of Yellow Brick Road Aggregation Pty Ltd (ACN 138 789 161), Australian Credit Licence 390261.</p>
     </div>
     <button id="disc-ok" class="mt-4 w-full py-2.5 rounded-lg text-white font-semibold" style="background:var(--teal)">I understand — continue</button></div>`;
   document.body.appendChild(m);
