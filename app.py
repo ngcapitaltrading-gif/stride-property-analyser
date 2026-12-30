@@ -8,7 +8,7 @@ Open:  http://localhost:5000  (opens automatically)
 
 All financial calculations live here in Python. The frontend only renders.
 Calculations mirror standard Australian property investment practice and
-ATO rules for the 2024-25 financial year.
+ATO rules, year by year from 2024-25.
 
 Legislative references are documented inline and in the dashboard disclaimer.
 """
@@ -67,10 +67,9 @@ MEDICARE_LEVY = 0.02
 # Division 293 (extra 15% on concessional super contributions above the threshold)
 DIV293_THRESHOLD = 250_000
 DIV293_RATE = 0.15
-# Medicare levy low-income shade-in (singles, 2024-25): nil below floor, 10% of the
-# excess in the band, full 2% above the upper.
-MEDICARE_LOW_INCOME_FLOOR = 27_222
-MEDICARE_LOW_INCOME_UPPER = 34_027
+# Medicare levy low-income shade-in (singles) by financial year: (nil up to, full levy above).
+# 2025-26 figures apply to later years too until Parliament lifts them.
+MEDICARE_LOW_INCOME = {2024: (27_222, 34_027), 2025: (28_011, 35_013)}
 
 # 2026-27 Federal Budget property reforms (announced 7:30pm AEST 12 May 2026).
 # Negative gearing: established properties acquired AFTER the cutoff have losses
@@ -82,61 +81,101 @@ NG_CUTOFF_MONTH = 5            # 12 May 2026
 CGT_REGIME_CHANGE_YEAR = 2027  # 1 Jul 2027; the loss quarantine starts the same day
 CGT_MIN_TAX_RATE = 0.30
 
-# HELP/HECS compulsory repayments — 2025-26 MARGINAL system: nil to $67,000,
-# 15c per dollar $67,001-$125,000, $8,700 + 17c per dollar $125,001-$179,285,
-# then 10% of TOTAL repayment income from $179,286.
-HELP_MIN_THRESHOLD = 67_000
-HELP_TIER2_START = 125_000
-HELP_FLAT_START = 179_286
+# HELP/HECS compulsory repayments, by financial year: nil up to the first figure, 15c per dollar
+# to the second, 17c per dollar above it, never more than 10% of total repayment income.
+HELP_THRESHOLDS = {2025: (67_000, 125_000), 2026: (69_528, 129_717)}
 
-# Medicare Levy Surcharge tiers (singles) — income, rate
-# Medicare Levy Surcharge tiers (singles, 2025-26): base $101k / $118k / $158k
-MLS_TIERS = [(101_000, 0.0), (118_000, 0.01), (158_000, 0.0125), (float('inf'), 0.015)]
+# Medicare Levy Surcharge tiers (singles), by financial year — income, rate
+MLS_TIERS = {
+    2025: [(101_000, 0.0), (118_000, 0.01), (158_000, 0.0125), (float('inf'), 0.015)],
+    2026: [(105_000, 0.0), (123_000, 0.01), (164_000, 0.0125), (float('inf'), 0.015)],
+}
 
-# Land tax 2024-25 progressive ladders. Each band: (lower, upper, base_at_lower, marginal_rate).
-# duty = base_at_lower + (land_value - lower) * marginal_rate. "general" = individual rates;
-# "trust" = the lower-threshold/surcharge ladder for trusts & companies where the state applies
-# one (else general is used). absentee_surcharge is added as a flat % of land value.
+# Land tax scales, 2026-27 (NSW and VIC: 2026 land tax year), checked December 2026 against the
+# revenue offices and the WA Treasury "Overview of State Taxes and Royalties 2026-27".
+# Band: (lower, upper, base_at_lower, marginal_rate); tax = base + (value - lower) * rate.
+# "general" = individuals; "trust" / "company" = that owner's own scale where the state has one.
+# "fixed" is a flat annual charge. "foreign" = (rate, exempt amount) for foreign/absentee owners.
 _INF = float('inf')
-LAND_TAX_2024_25 = {
-    "VIC": {"absentee_surcharge": 0.04, "threshold": 50_000,
+_QLD_ENTITY = [(0, 350_000, 0, 0), (350_000, 2_250_000, 1_450, 0.017),
+               (2_250_000, 5_000_000, 33_750, 0.015), (5_000_000, 10_000_000, 75_000, 0.0225),
+               (10_000_000, _INF, 187_500, 0.0275)]
+LAND_TAX = {
+    "VIC": {"foreign": (0.04, 0), "threshold": 50_000,
             "general": [(0, 50_000, 0, 0), (50_000, 100_000, 500, 0),
                         (100_000, 300_000, 975, 0), (300_000, 600_000, 1_350, 0.003),
                         (600_000, 1_000_000, 2_250, 0.006), (1_000_000, 1_800_000, 4_650, 0.009),
                         (1_800_000, 3_000_000, 11_850, 0.0165), (3_000_000, _INF, 31_650, 0.0265)],
-            # VIC trust surcharge ladder (lower $25k threshold)
-            "trust": [(0, 25_000, 0, 0), (25_000, 250_000, 82, 0.00375),
-                      (250_000, 600_000, 926, 0.00575), (600_000, 1_000_000, 2_938, 0.00875),
-                      (1_000_000, 1_800_000, 6_438, 0.01175), (1_800_000, 3_000_000, 15_838, 0.0165),
-                      (3_000_000, _INF, 35_638, 0.0265)]},
-    "NSW": {"absentee_surcharge": 0.04, "threshold": 1_075_000,
+            "trust": [(0, 25_000, 0, 0), (25_000, 50_000, 82, 0.00375),
+                      (50_000, 100_000, 676, 0.00375), (100_000, 250_000, 1_338, 0.00375),
+                      (250_000, 600_000, 1_901, 0.00675), (600_000, 1_000_000, 4_263, 0.00975),
+                      (1_000_000, 1_800_000, 8_163, 0.01275), (1_800_000, 3_000_000, 18_363, 0.011072),
+                      (3_000_000, _INF, 31_650, 0.0265)]},
+    "NSW": {"foreign": (0.05, 0), "threshold": 1_075_000,
             "general": [(0, 1_075_000, 0, 0), (1_075_000, 6_571_000, 100, 0.016),
                         (6_571_000, _INF, 88_036, 0.02)],
-            # special trusts get no tax-free threshold
+            # special (family/discretionary) trusts get no tax-free threshold
             "trust": [(0, 6_571_000, 0, 0.016), (6_571_000, _INF, 105_136, 0.02)]},
-    "QLD": {"absentee_surcharge": 0.02, "threshold": 600_000,
+    "QLD": {"foreign": (0.03, 350_000), "threshold": 600_000,
             "general": [(0, 600_000, 0, 0), (600_000, 1_000_000, 500, 0.01),
                         (1_000_000, 3_000_000, 4_500, 0.0165), (3_000_000, 5_000_000, 37_500, 0.0125),
                         (5_000_000, 10_000_000, 62_500, 0.0175), (10_000_000, _INF, 150_000, 0.0225)],
-            "trust": [(0, 350_000, 0, 0), (350_000, 2_250_000, 1_450, 0.017),
-                      (2_250_000, 5_000_000, 33_750, 0.015), (5_000_000, _INF, 75_000, 0.0225)]},
-    "SA":  {"absentee_surcharge": 0.0, "threshold": 534_000,
-            "general": [(0, 534_000, 0, 0), (534_000, 858_000, 0, 0.005),
-                        (858_000, 1_249_000, 1_620, 0.013), (1_249_000, 2_500_000, 6_703, 0.02),
-                        (2_500_000, _INF, 31_723, 0.024)]},
-    "WA":  {"absentee_surcharge": 0.0, "threshold": 300_000,
+            "trust": _QLD_ENTITY, "company": _QLD_ENTITY,
+            # absentee individuals pay their own base scale, then the surcharge on top
+            "absentee": [(0, 350_000, 0, 0), (350_000, 2_250_000, 1_450, 0.017),
+                         (2_250_000, 5_000_000, 33_750, 0.015), (5_000_000, 10_000_000, 75_000, 0.02),
+                         (10_000_000, _INF, 175_000, 0.025)]},
+    "SA":  {"foreign": (0.0, 0), "threshold": 936_000,
+            "general": [(0, 936_000, 0, 0), (936_000, 1_504_000, 0, 0.005),
+                        (1_504_000, 2_188_000, 2_840, 0.01), (2_188_000, 3_504_000, 9_680, 0.02),
+                        (3_504_000, _INF, 36_000, 0.024)],
+            "trust": [(0, 25_000, 0, 0), (25_000, 936_000, 125, 0.005),
+                      (936_000, 1_504_000, 4_680, 0.01), (1_504_000, 2_188_000, 10_360, 0.015),
+                      (2_188_000, _INF, 20_620, 0.024)]},
+    # WA excludes the Metropolitan Region Improvement Tax (Perth metro only: +0.14% over $300k)
+    "WA":  {"foreign": (0.0, 0), "threshold": 300_000,
             "general": [(0, 300_000, 0, 0), (300_000, 420_000, 300, 0),
                         (420_000, 1_000_000, 300, 0.0025), (1_000_000, 1_800_000, 1_750, 0.009),
                         (1_800_000, 5_000_000, 8_950, 0.018), (5_000_000, 11_000_000, 66_550, 0.02),
                         (11_000_000, _INF, 186_550, 0.0267)]},
-    "TAS": {"absentee_surcharge": 0.0, "threshold": 125_000,
-            "general": [(0, 125_000, 0, 0), (125_000, 350_000, 0, 0.0045),
-                        (350_000, _INF, 1_012.5, 0.015)]},
-    "ACT": {"absentee_surcharge": 0.0, "threshold": 0,
+    "TAS": {"foreign": (0.02, 0), "threshold": 125_000,
+            "general": [(0, 125_000, 0, 0), (125_000, 500_000, 50, 0.0045),
+                        (500_000, _INF, 1_737.5, 0.015)]},
+    "ACT": {"foreign": (0.0075, 0), "threshold": 0, "fixed": 1_778,
             "general": [(0, 150_000, 0, 0.0054), (150_000, 275_000, 810, 0.0064),
-                        (275_000, 2_000_000, 1_610, 0.0114), (2_000_000, _INF, 21_275, 0.0114)]},
-    "NT":  {"absentee_surcharge": 0.0, "threshold": None, "general": [(0, _INF, 0, 0)]},
+                        (275_000, 1_000_000, 1_610, 0.0124), (1_000_000, 2_000_000, 10_600, 0.0125),
+                        (2_000_000, _INF, 23_100, 0.0126)]},
+    "NT":  {"foreign": (0.0, 0), "threshold": None, "general": [(0, _INF, 0, 0)]},
 }
+
+# Transfer (stamp) duty on residential property for an investor, contracts at December 2026.
+# Band: (lower, upper, base_at_lower, marginal_rate); a None base means the rate applies to the
+# WHOLE price. NT's lowest band is a formula, see stamp_duty().
+STAMP_DUTY = {
+    "VIC": [(0, 25_000, 0, 0.014), (25_000, 130_000, 350, 0.024), (130_000, 960_000, 2_870, 0.06),
+            (960_000, 2_000_000, None, 0.055), (2_000_000, _INF, 110_000, 0.065)],
+    "NSW": [(0, 18_000, 0, 0.0125), (18_000, 38_000, 225, 0.015), (38_000, 103_000, 525, 0.0175),
+            (103_000, 387_000, 1_662, 0.035), (387_000, 1_290_000, 11_602, 0.045),
+            (1_290_000, 3_870_000, 52_237, 0.055), (3_870_000, _INF, 194_137, 0.07)],
+    "QLD": [(0, 5_000, 0, 0), (5_000, 75_000, 0, 0.015), (75_000, 540_000, 1_050, 0.035),
+            (540_000, 1_000_000, 17_325, 0.045), (1_000_000, _INF, 38_025, 0.0575)],
+    "SA":  [(0, 12_000, 0, 0.01), (12_000, 30_000, 120, 0.02), (30_000, 50_000, 480, 0.03),
+            (50_000, 100_000, 1_080, 0.035), (100_000, 200_000, 2_830, 0.04),
+            (200_000, 250_000, 6_830, 0.0425), (250_000, 300_000, 8_955, 0.0475),
+            (300_000, 500_000, 11_330, 0.05), (500_000, _INF, 21_330, 0.055)],
+    "WA":  [(0, 120_000, 0, 0.019), (120_000, 150_000, 2_280, 0.0285),
+            (150_000, 360_000, 3_135, 0.038), (360_000, 725_000, 11_115, 0.0475),
+            (725_000, _INF, 28_453, 0.0515)],
+    "TAS": [(0, 3_000, 50, 0), (3_000, 25_000, 50, 0.0175), (25_000, 75_000, 435, 0.0225),
+            (75_000, 200_000, 1_560, 0.035), (200_000, 375_000, 5_935, 0.04),
+            (375_000, 725_000, 12_935, 0.0425), (725_000, _INF, 27_810, 0.045)],
+    # ACT: the non-owner-occupier scale
+    "ACT": [(0, 200_000, 0, 0.012), (200_000, 300_000, 2_400, 0.022), (300_000, 500_000, 4_600, 0.034),
+            (500_000, 750_000, 11_400, 0.0432), (750_000, 1_000_000, 22_200, 0.059),
+            (1_000_000, 1_455_000, 36_950, 0.064), (1_455_000, _INF, None, 0.0454)],
+}
+# Foreign purchaser surcharge on residential property (ACT and NT have none on duty).
+FOREIGN_DUTY = {"VIC": 0.08, "NSW": 0.09, "QLD": 0.08, "SA": 0.07, "WA": 0.07, "TAS": 0.08}
 
 # Scenario assumption presets
 SCENARIOS = {
@@ -374,15 +413,20 @@ PORTFOLIO_DEFAULTS = {
 #  TAX ENGINE
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _for_year(table, cal_year):
+    """Newest entry in a {financial-year start: setting} table that applies to `cal_year`."""
+    yr = int(cal_year) if cal_year else DEFAULT_BRACKET_YEAR
+    keys = [k for k in table if k <= yr]
+    return table[max(keys) if keys else min(table)]
+
+
 def brackets_for_year(cal_year):
     """
     Return the resident bracket set for a financial year, identified by its START
-    calendar year (FY2026-27 -> 2026). Picks the newest schedule whose key <= year,
-    so years beyond the last legislated change keep the latest rates.
+    calendar year (FY2026-27 -> 2026). Years beyond the last legislated change keep
+    the latest rates.
     """
-    yr = int(cal_year) if cal_year else DEFAULT_BRACKET_YEAR
-    keys = [k for k in BRACKET_SETS if k <= yr]
-    return BRACKET_SETS[max(keys)] if keys else BRACKET_SETS[min(BRACKET_SETS)]
+    return _for_year(BRACKET_SETS, cal_year)
 
 
 def _gross_income_tax(taxable_income, brackets=None):
@@ -395,18 +439,19 @@ def _gross_income_tax(taxable_income, brackets=None):
     return 0.0
 
 
-def _medicare_levy(taxable_income, rate=MEDICARE_LEVY):
+def _medicare_levy(taxable_income, rate=MEDICARE_LEVY, year=None):
     """Medicare levy with the low-income shade-in (nil below floor, 10% in the band)."""
     ti = max(0.0, taxable_income)
-    if ti <= MEDICARE_LOW_INCOME_FLOOR:
+    floor, upper = _for_year(MEDICARE_LOW_INCOME, year)
+    if ti <= floor:
         return 0.0
-    if ti <= MEDICARE_LOW_INCOME_UPPER:
-        return min(ti * rate, (ti - MEDICARE_LOW_INCOME_FLOOR) * 0.10)
+    if ti <= upper:
+        return min(ti * rate, (ti - floor) * 0.10)
     return ti * rate
 
 
 def lito(taxable_income):
-    """Low Income Tax Offset 2024-25."""
+    """Low Income Tax Offset (unchanged from 2024-25 to 2027-28)."""
     ti = taxable_income
     if ti <= 37_500:
         return 700.0
@@ -417,42 +462,43 @@ def lito(taxable_income):
     return 0.0
 
 
-def medicare_levy_surcharge(income, private_health):
+def medicare_levy_surcharge(income, private_health, year=None):
     if private_health:
         return 0.0
-    for threshold, rate in MLS_TIERS:
+    for threshold, rate in _for_year(MLS_TIERS, year):
         if income <= threshold:
             return rate
     return 0.015
 
 
-def help_repayment(income, has_hecs):
-    """Compulsory HELP repayment under the 2025-26 marginal system (returns dollars)."""
-    if not has_hecs or income <= HELP_MIN_THRESHOLD:
+def help_repayment(income, has_hecs, year=None):
+    """Compulsory HELP repayment under the marginal system (returns dollars)."""
+    start, tier2 = _for_year(HELP_THRESHOLDS, year)
+    if not has_hecs or income <= start:
         return 0.0
-    if income <= HELP_TIER2_START:
-        return (income - HELP_MIN_THRESHOLD) * 0.15
-    if income < HELP_FLAT_START:
-        return 8_700 + (income - HELP_TIER2_START) * 0.17
-    return income * 0.10
+    marginal = (min(income, tier2) - start) * 0.15 + max(0.0, income - tier2) * 0.17
+    return min(marginal, income * 0.10)
 
 
 def income_tax(taxable_income, private_health=True, has_hecs=False, medicare=MEDICARE_LEVY,
-               year=None, super_contribution=0):
+               year=None, super_contribution=0, investment_loss=0.0):
     """
     Full resident tax position for a given financial year (year = FY start calendar
     year; defaults to the current FY). Returns tax, medicare, surcharge, help, div293,
     total, effective_rate, marginal_rate.
+    `investment_loss`: a rental loss already deducted from taxable_income. The HELP and
+    surcharge income tests add it back, so negative gearing does not reduce either.
     """
     ti = max(0.0, taxable_income)
+    test_income = ti + max(0.0, investment_loss)
     brackets = brackets_for_year(year)
     gross = _gross_income_tax(ti, brackets)
     offset = lito(ti)
     net_income_tax = max(0.0, gross - offset)
 
-    med = _medicare_levy(ti, medicare)
-    mls = ti * medicare_levy_surcharge(ti, private_health)
-    help_amt = help_repayment(ti, has_hecs)
+    med = _medicare_levy(ti, medicare, year)
+    mls = ti * medicare_levy_surcharge(test_income, private_health, year)
+    help_amt = help_repayment(test_income, has_hecs, year)
     # Division 293: extra 15% on concessional super contributions above $250k income.
     sc = max(0.0, float(super_contribution or 0))
     div293 = DIV293_RATE * max(0.0, min(sc, (ti + sc) - DIV293_THRESHOLD)) if sc else 0.0
@@ -479,7 +525,7 @@ def marginal_rate(income, medicare_rate=MEDICARE_LEVY, year=None, brackets=None)
     for lower, upper, base, r in brackets:
         if ti >= lower:
             rate = r
-    med = medicare_rate if ti > MEDICARE_LOW_INCOME_UPPER else 0.0
+    med = medicare_rate if ti > _for_year(MEDICARE_LOW_INCOME, year)[1] else 0.0
     return rate + med
 
 
@@ -578,138 +624,86 @@ def years_before_reform(year_of_purchase, purchase_month=6):
 #  STAMP DUTY
 # ─────────────────────────────────────────────────────────────────────────────
 
-def stamp_duty(purchase_price, state, first_home_buyer=False, foreign_purchaser=False):
-    """State conveyance/transfer duty, 2024-25 schedules (simplified)."""
-    p = purchase_price
-    state = state.upper()
-    duty = 0.0
+def _ladder(value, bands):
+    """Tax on `value` from (lower, upper, base, rate) bands; base None = rate on the whole value."""
+    for lower, upper, base, rate in bands:
+        if value <= upper:
+            return value * rate if base is None else base + (value - lower) * rate
+    return 0.0
 
+
+def _first_home_duty(p, state, duty, new_build):
+    """
+    Duty after the state's first-home concession, December 2026. Every state that has one
+    requires the buyer to live in the home first (6-12 months), so it is not available on a
+    property rented out from settlement. TAS (from 1 Jul 2026) and NT have none.
+    """
     if state == "VIC":
-        # SRO general (non-PPR) schedule: $130k-$960k = $2,870 + 6% of excess over
-        # $130k; $960k-$2m = 5.5% of total; >$2m = $110,000 + 6.5% of excess.
-        if p <= 25_000:
-            duty = p * 0.014
-        elif p <= 130_000:
-            duty = 350 + (p - 25_000) * 0.024
-        elif p <= 960_000:
-            duty = 2_870 + (p - 130_000) * 0.06
-        elif p <= 2_000_000:
-            duty = p * 0.055
-        else:
-            duty = 110_000 + (p - 2_000_000) * 0.065
-        if foreign_purchaser:
-            duty += p * 0.08
-    elif state == "NSW":
-        if p <= 17_835:
-            duty = p * 0.0125
-        elif p <= 35_101:
-            duty = 222 + (p - 17_835) * 0.015
-        elif p <= 93_601:
-            duty = 481 + (p - 35_101) * 0.0175
-        elif p <= 351_101:
-            duty = 1_505 + (p - 93_601) * 0.035
-        elif p <= 1_168_001:
-            duty = 10_531 + (p - 351_101) * 0.045
-        elif p <= 3_500_000:
-            duty = p * 0.045
-        else:
-            duty = p * 0.07
-        if foreign_purchaser:
-            duty += p * 0.09   # NSW surcharge purchaser duty, 9% from 1 Jan 2025
-    elif state == "QLD":
-        if p <= 5_000:
-            duty = 0
-        elif p <= 75_000:
-            duty = (p - 5_000) * 0.015
-        elif p <= 540_000:
-            duty = 1_050 + (p - 75_000) * 0.035
-        elif p <= 1_000_000:
-            duty = 17_325 + (p - 540_000) * 0.045
-        else:
-            duty = 38_025 + (p - 1_000_000) * 0.0575
-        if foreign_purchaser:
-            duty += p * 0.08
-    elif state == "SA":
-        if p <= 12_000:
-            duty = p * 0.01
-        elif p <= 30_000:
-            duty = 120 + (p - 12_000) * 0.02
-        elif p <= 50_000:
-            duty = 480 + (p - 30_000) * 0.03
-        elif p <= 100_000:
-            duty = 1_080 + (p - 50_000) * 0.035
-        elif p <= 200_000:
-            duty = 2_830 + (p - 100_000) * 0.04
-        elif p <= 250_000:
-            duty = 6_830 + (p - 200_000) * 0.0425
-        elif p <= 300_000:
-            duty = 8_955 + (p - 250_000) * 0.0475
-        elif p <= 500_000:
-            duty = 11_330 + (p - 300_000) * 0.05
-        else:
-            duty = 21_330 + (p - 500_000) * 0.055
-    elif state == "WA":
-        if p <= 80_000:
-            duty = p * 0.019
-        elif p <= 100_000:
-            duty = 1_520 + (p - 80_000) * 0.0285
-        elif p <= 250_000:
-            duty = 2_090 + (p - 100_000) * 0.038
-        elif p <= 500_000:
-            duty = 7_790 + (p - 250_000) * 0.0475
-        else:
-            duty = 19_665 + (p - 500_000) * 0.0515
-        if foreign_purchaser:
-            duty += p * 0.07
-    elif state == "ACT":
-        duty = max(0, (p - 750_000) * 0.0417) if p > 750_000 else p * 0.034
-    elif state == "TAS":
-        duty = 3_000 + max(0, (p - 3_000)) * 0.04 if p > 3_000 else p * 0.04
-    elif state == "NT":
-        if p <= 525_000:
-            v = p / 1000
-            duty = 0.06571441 * v ** 2 + 15 * v
-        else:
-            duty = p * 0.0495
+        return 0.0 if p <= 600_000 else duty * (p - 600_000) / 150_000 if p < 750_000 else duty
+    if state == "NSW":
+        full = _ladder(1_000_000, STAMP_DUTY["NSW"])
+        return 0.0 if p <= 800_000 else full * (p - 800_000) / 200_000 if p < 1_000_000 else duty
+    if state == "QLD":
+        if new_build:
+            return 0.0
+        if p <= 700_000:
+            return 0.0
+        if p < 800_000:   # home-concession scale less an amount that steps down every $10,000
+            home = _ladder(p, [(0, 350_000, 0, 0.01), (350_000, 540_000, 3_500, 0.035),
+                               (540_000, 1_000_000, 10_150, 0.045)])
+            return max(0.0, home - (17_350 - 1_735 * int((p - 700_000) // 10_000)))
+        return duty
+    if state == "SA":
+        return 0.0 if new_build else duty
+    if state == "WA":
+        return 0.0 if p <= 600_000 else min(duty, (p - 600_000) * 0.1615) if p < 800_000 else duty
+    if state == "ACT":
+        return 0.0
+    return duty
+
+
+def stamp_duty(purchase_price, state, first_home_buyer=False, foreign_purchaser=False,
+               new_build=False):
+    """State transfer duty on a residential investment purchase (scales: STAMP_DUTY)."""
+    p = float(purchase_price)
+    state = (state or "").upper()
+    if state == "NT":
+        v = p / 1000
+        duty = (0.06571441 * v ** 2 + 15 * v if p <= 525_000 else
+                p * (0.0495 if p < 3_000_000 else 0.0575 if p < 5_000_000 else 0.0595))
+    elif state in STAMP_DUTY:
+        # these offices charge per $100 "or part of $100"
+        dutiable = math.ceil(p / 100) * 100 if state in ("QLD", "SA", "WA", "TAS", "ACT") else p
+        duty = _ladder(dutiable, STAMP_DUTY[state])
     else:
         duty = p * 0.05
-
     if first_home_buyer:
-        # Simplified FHB concession: full exemption to $600k, phasing to $750k.
-        if p <= 600_000:
-            duty = 0.0
-        elif p <= 750_000:
-            duty *= (p - 600_000) / 150_000
-
-    duty = max(0.0, duty)
+        duty = _first_home_duty(p, state, duty, new_build)
+    if foreign_purchaser:
+        duty += p * FOREIGN_DUTY.get(state, 0.0)
     return {"duty": round(duty, 2), "effective_rate": round(duty / p, 4) if p else 0.0}
 
 
 def land_tax(land_value, state, structure="individual", absentee=False):
     """
-    Annual state land tax on the unimproved land value, 2024-25 (simplified).
-    Walks the per-state progressive ladder; trusts/companies use the surcharge
-    ladder where the state has one; absentee/foreign owners add a flat surcharge.
-    Land tax is assessed on an owner's TOTAL landholdings in a state — the portfolio
-    engine aggregates before calling this; a single property is assessed in isolation.
+    Annual state land tax on the unimproved land value (scales: LAND_TAX). Trusts and
+    companies use their own scale where the state has one; foreign/absentee owners add a
+    surcharge. Land tax is assessed on an owner's TOTAL landholdings in a state: the
+    portfolio engine aggregates before calling this; a single property stands alone.
     """
-    state = (state or "").upper()
-    cfg = LAND_TAX_2024_25.get(state)
+    cfg = LAND_TAX.get((state or "").upper())
     if not cfg or land_value <= 0:
         return {"land_tax": 0.0, "effective_rate": 0.0, "threshold": None,
                 "taxable_value": round(max(0.0, land_value), 2)}
-    is_trust = structure in ("trust", "company")
-    ladder = cfg.get("trust") if (is_trust and cfg.get("trust")) else cfg["general"]
-    duty = 0.0
-    for lower, upper, base, rate in ladder:
-        if land_value <= upper:
-            duty = base + (land_value - lower) * rate
-            break
+    scale = cfg.get(structure) or (cfg.get("absentee") if absentee else None) or cfg["general"]
+    # VIC and QLD bands start AT the threshold (exactly $300,000 is in the band above)
+    at = land_value + 0.001 if state.upper() in ("VIC", "QLD") else land_value
+    tax = _ladder(at, scale) + cfg.get("fixed", 0)
     if absentee:
-        duty += land_value * cfg.get("absentee_surcharge", 0.0)
-    duty = max(0.0, duty)
-    return {"land_tax": round(duty, 2),
-            "effective_rate": round(duty / land_value, 4) if land_value else 0.0,
+        rate, exempt = cfg["foreign"]
+        tax += max(0.0, land_value - exempt) * rate
+    return {"land_tax": round(tax, 2),
+            "effective_rate": round(tax / land_value, 4),
             "threshold": cfg.get("threshold"), "taxable_value": round(land_value, 2)}
 
 
@@ -736,7 +730,8 @@ def acquisition_costs(purchase_price, state, loan_amount, lvr, inp):
     else:
         sd_res = stamp_duty(purchase_price, state,
                             inp.get("first_home_buyer", False),
-                            inp.get("foreign_purchaser", False))
+                            inp.get("foreign_purchaser", False),
+                            inp.get("new_or_established") == "New")
         sd = sd_res["duty"]
         sd_rate = sd_res["effective_rate"]
 
@@ -1045,31 +1040,71 @@ def depreciation_schedule(construction_cost, div43_rate, plant_value, div40_life
 #  CGT
 # ─────────────────────────────────────────────────────────────────────────────
 
+class GainTax:
+    """
+    Tax on a sale-year capital gain for one owner.
+
+    With `income` (the owner's other taxable income that year) the gain is stacked on top of
+    it at that year's real brackets, so a large gain climbs through them. With `flat` it is
+    taxed at one rate (SMSF, company, or a rate the user has fixed).
+
+    The 30% minimum tax (ITAA 1997 Div 119) is a top-up measured across the whole
+    post-1 July 2027 gain as the top slice of income, before offsets and Medicare.
+    """
+
+    def __init__(self, flat=None, income=0.0, year=None, medicare=MEDICARE_LEVY,
+                 private_health=True):
+        self.flat, self.income, self.year = flat, max(0.0, income), year
+        self.medicare, self.private_health = medicare, private_health
+
+    def _total(self, taxable):
+        return income_tax(taxable, self.private_health, False, self.medicare,
+                          year=self.year)["total"]
+
+    def split(self, discounted, indexed=0.0, recapture=0.0, min_tax=True):
+        """Tax on each layer: plant recapture first, then the discounted gain, then the indexed."""
+        if self.flat is not None:
+            top_up = indexed * max(0.0, CGT_MIN_TAX_RATE - self.flat) if min_tax else 0.0
+            return {"recapture": recapture * self.flat, "discounted": discounted * self.flat,
+                    "indexed": indexed * self.flat + top_up, "top_up": top_up}
+        a = self.income + recapture
+        b = a + discounted
+        c = b + indexed
+        t0, ta, tb, tc = (self._total(x) for x in (self.income, a, b, c))
+        top_up = 0.0
+        if min_tax and indexed > 0:
+            brackets = brackets_for_year(self.year)
+            basic = _gross_income_tax(c, brackets) - _gross_income_tax(b, brackets)
+            top_up = max(0.0, indexed * CGT_MIN_TAX_RATE - basic)
+        return {"recapture": ta - t0, "discounted": tb - ta, "indexed": tc - tb + top_up,
+                "top_up": top_up}
+
+
 def cgt_calculation(cost_base, sale_proceeds, selling_costs, div43_claimed,
-                    div40_recapture, hold_years, mtr, cgt_discount, carried_loss=0.0):
+                    div40_recapture, hold_years, mtr, cgt_discount, carried_loss=0.0,
+                    loss_after_discount=False):
     """
-    ATO CGT calc. Div 43 reduces cost base (s.110-45). Div 40 balancing charge
-    is ordinary income at full marginal rate. 50% discount if held >= 12 months.
-    carried_loss = quarantined rental losses carried to sale — deductible against
-    the capital gain BEFORE the discount is applied (losses offset gross gains).
+    CGT with the ordinary discount and no indexation. Div 43 reduces cost base (s.110-45).
+    Div 40 balancing charge is ordinary income. The discount needs a 12-month hold.
+    `mtr` is a GainTax, or a plain number for one flat rate.
+    `carried_loss` = quarantined rental losses, which reduce the gain BEFORE the discount.
+    An SMSF's stored losses are ordinary tax losses instead (`loss_after_discount`).
     """
+    taxer = mtr if isinstance(mtr, GainTax) else GainTax(flat=mtr)
     net_proceeds = sale_proceeds - selling_costs
     adjusted_cost_base = cost_base - div43_claimed  # s.110-45
     gross_cg = net_proceeds - adjusted_cost_base
 
-    # Div 40 balancing charge taxed as ordinary income at marginal rate
-    recapture_tax = max(0.0, div40_recapture) * mtr
-
-    # Carried-forward quarantined losses offset the gross gain first.
-    losses_applied = min(max(0.0, gross_cg), max(0.0, carried_loss))
-    losses_expired = max(0.0, carried_loss) - losses_applied
-
     eligible_discount = cgt_discount if hold_years >= 1 else 0.0
-    discountable_gain = max(0.0, gross_cg) - losses_applied
-    taxable_capital_gain = discountable_gain * (1 - eligible_discount)
-    cgt_tax = taxable_capital_gain * mtr
-
-    after_tax_cg = gross_cg - cgt_tax - recapture_tax
+    gain, carried_loss = max(0.0, gross_cg), max(0.0, carried_loss)
+    if loss_after_discount:
+        losses_applied = min(gain * (1 - eligible_discount), carried_loss)
+        taxable_capital_gain = gain * (1 - eligible_discount) - losses_applied
+    else:
+        losses_applied = min(gain, carried_loss)
+        taxable_capital_gain = (gain - losses_applied) * (1 - eligible_discount)
+    tax = taxer.split(taxable_capital_gain, recapture=max(0.0, div40_recapture))
+    cgt_tax, recapture_tax = tax["discounted"], tax["recapture"]
 
     return {
         "sale_price": round(sale_proceeds, 2),
@@ -1085,131 +1120,115 @@ def cgt_calculation(cost_base, sale_proceeds, selling_costs, div43_claimed,
         "discount_eligible": hold_years >= 1,
         "taxable_capital_gain": round(taxable_capital_gain, 2),
         "cgt_tax": round(cgt_tax, 2),
-        "after_tax_cg": round(after_tax_cg, 2),
+        "after_tax_cg": round(gross_cg - cgt_tax - recapture_tax, 2),
         "regime": "discount_50",
         "carried_loss_applied": round(losses_applied, 2),
-        "carried_loss_expired": round(losses_expired, 2),
+        "carried_loss_expired": round(carried_loss - losses_applied, 2),
     }
 
 
 def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_claimed,
                                 div40_recapture, hold_years, mtr, cgt_discount,
-                                acquisition_year, sale_year_cal, cap_growth, inflation_rate,
-                                pp_share, is_new_build=False, carried_loss=0.0,
-                                min_tax_applies=True, pre_years=None):
+                                inflation_rate, pp_share, pre_years, is_new_build=False,
+                                carried_loss=0.0, capex_by_year=None):
     """
-    CGT under the 2026-27 Budget reform. From 1 Jul 2027 the 50% discount is replaced
-    by cost-base INDEXATION + a 30% MINIMUM TAX. A gain straddling 1 Jul 2027 is
-    apportioned: the portion to 1 Jul 2027 keeps the 50% discount at marginal rate;
-    the portion after is taxed on an indexed cost base at max(marginal, 30%). New
-    builds may ELECT the better of the old (full 50% discount) or new method.
-    `pp_share` is this owner's share of the purchase price (drives the 1 Jul 2027 value).
-    `carried_loss` = quarantined rental losses carried to sale — deductible against the
-    gain before discount/indexation, applied to the NON-discounted (post-2027) portion
-    first, which is what a rational taxpayer would do.
-    `pre_years` = years owned before 1 Jul 2027; may be fractional (years_before_reform).
-    Defaults to whole calendar years from `acquisition_year`.
-    `min_tax_applies` — the 30% floor targets marginal-rate taxpayers (individuals and
-    trust beneficiaries); flat-rate entities (SMSF 15%, company statutory rate) keep
-    their own rate on the indexed gain.
+    CGT for an individual or trust under the 2026 reforms (Act 49 of 2026, as amended).
+
+    From 1 Jul 2027 the 50% discount is replaced by cost-base INDEXATION plus a 30%
+    MINIMUM TAX. A property held across that date is treated as sold and rebought then
+    (ss 112-155 to 112-185): the first part keeps the discount, the second is indexed.
+    The 1 July 2027 value follows the Apportioning Determination 2026: the price grown at
+    the compound rate the whole hold achieved, leaving out money spent on improvements.
+    New builds keep the 50% discount on the whole gain, or may CHOOSE the new method.
+
+    `mtr` is a GainTax, or a plain number for one flat rate.
+    `pp_share`: this owner's share of the purchase price. `pre_years`: years owned before
+    1 Jul 2027, may be fractional (years_before_reform).
+    `carried_loss`: quarantined rental losses. s 102-5 applies them to the pre-2027
+    (discounted) gain first, then to the later gain, before any discount.
+    `capex_by_year` {holding year: amount}: improvements already included in cost_base.
     """
-    # Sold entirely before the regime change -> legacy 50% discount method.
-    if pre_years is None:
-        pre_years = max(0, CGT_REGIME_CHANGE_YEAR - acquisition_year)
-    if hold_years <= pre_years:
+    taxer = mtr if isinstance(mtr, GainTax) else GainTax(flat=mtr)
+    if hold_years <= pre_years:   # sold before the change
         res = cgt_calculation(cost_base, sale_proceeds, selling_costs, div43_claimed,
-                              div40_recapture, hold_years, mtr, cgt_discount,
+                              div40_recapture, hold_years, taxer, cgt_discount,
                               carried_loss=carried_loss)
         res["regime"] = "pre2027"
         res["min_tax_applied"] = False
         return res
 
+    # Whole gain at the 50% discount: the new-build default, and the comparison for one.
+    old = cgt_calculation(cost_base, sale_proceeds, selling_costs, div43_claimed,
+                          div40_recapture, hold_years, taxer, cgt_discount,
+                          carried_loss=carried_loss)
     net_proceeds = sale_proceeds - selling_costs
-    adjusted_cost_base = cost_base - div43_claimed
-    gross_cg = net_proceeds - adjusted_cost_base
-    recapture_tax = max(0.0, div40_recapture) * mtr
     discount = cgt_discount if hold_years >= 1 else 0.0
     carried_loss = max(0.0, carried_loss)
+    capex = capex_by_year or {}
+    pre_years = max(0.0, pre_years)
+    post_years = hold_years - pre_years
 
-    # Old method (full 50% discount) — used for the new-build election / comparison.
-    # Losses offset the gross gain before the discount applies.
-    old_losses_applied = min(max(0.0, gross_cg), carried_loss)
-    old_taxable = (max(0.0, gross_cg) - old_losses_applied) * (1 - discount)
-    old_method_tax = old_taxable * mtr
+    capex_pre = sum(v for y, v in capex.items() if y - 1 < pre_years)
+    capex_post = sum(v for y, v in capex.items() if y - 1 >= pre_years)
+    capex_post_indexed = sum(v * (1 + inflation_rate) ** max(0, hold_years - (y - 1))
+                             for y, v in capex.items() if y - 1 >= pre_years)
+    # Building depreciation comes off the cost base of the part it was claimed in.
+    div43_pre = div43_claimed * pre_years / hold_years
+    div43_post = div43_claimed - div43_pre
 
-    post_years = max(0, hold_years - pre_years)
-
-    if pre_years <= 0:
-        # Acquired on/after 1 Jul 2027 — fully indexed cost base + 30% minimum tax.
-        indexed_cb = adjusted_cost_base * (1 + inflation_rate) ** hold_years
-        post_gain = max(0.0, net_proceeds - indexed_cb)
-        pre_gain = 0.0
-        value_2027 = adjusted_cost_base
+    if pre_years > 0:
+        base = max(1.0, pp_share)
+        growth = max(0.0, sale_proceeds - capex_pre - capex_post) / base
+        value_2027 = base * growth ** (pre_years / hold_years) + capex_pre
+        pre_result = value_2027 - (cost_base - capex_post - div43_pre)
     else:
-        # Straddles 1 Jul 2027: split the gain at the growth-implied value on that date.
-        value_2027 = pp_share * (1 + cap_growth) ** pre_years
-        pre_gain = max(0.0, value_2027 - adjusted_cost_base)
-        # Owned for only part of a year by then: buying costs can still exceed the growth,
-        # and that shortfall stays in the cost base instead of being lost.
-        base_2027 = max(value_2027, adjusted_cost_base) if pre_years % 1 else value_2027
-        indexed_cb = base_2027 * (1 + inflation_rate) ** post_years
-        post_gain = max(0.0, net_proceeds - indexed_cb)
+        value_2027 = cost_base - capex_post
+        pre_result = 0.0
+    reduced_base = value_2027 + capex_post - div43_post
+    kept = value_2027 - div43_post   # below zero only if depreciation exceeds the cost: never index that
+    indexed_cb = (max(0.0, kept) * (1 + inflation_rate) ** post_years + min(0.0, kept)
+                  + capex_post_indexed)
+    # Indexation can shrink a gain to nil but cannot create or increase a loss.
+    post_result = max(0.0, net_proceeds - indexed_cb) or min(0.0, net_proceeds - reduced_base)
 
-    # Apply carried losses: post-2027 portion first (no discount, higher rate floor),
-    # then the pre-2027 discounted portion.
-    loss_vs_post = min(post_gain, carried_loss)
-    loss_vs_pre = min(pre_gain, carried_loss - loss_vs_post)
-    losses_applied = loss_vs_post + loss_vs_pre
-    losses_expired = carried_loss - losses_applied
+    # A capital loss on one part comes off the gain on the other; then the stored rental losses.
+    pre_gain = max(0.0, max(0.0, pre_result) + min(0.0, post_result))
+    post_gain = max(0.0, max(0.0, post_result) + min(0.0, pre_result))
+    loss_vs_pre = min(pre_gain, carried_loss)
+    loss_vs_post = min(post_gain, carried_loss - loss_vs_pre)
+    losses_applied = loss_vs_pre + loss_vs_post
 
-    post_rate = max(mtr, CGT_MIN_TAX_RATE) if min_tax_applies else mtr
-    pre_tax = (pre_gain - loss_vs_pre) * (1 - discount) * mtr
-    post_tax = (post_gain - loss_vs_post) * post_rate
+    pre_taxable = (pre_gain - loss_vs_pre) * (1 - discount)
+    post_taxable = post_gain - loss_vs_post
+    tax = taxer.split(pre_taxable, post_taxable, max(0.0, div40_recapture))
+    new_method_tax = tax["discounted"] + tax["indexed"]
 
-    new_method_tax = pre_tax + post_tax
-
-    taxable = (pre_gain - loss_vs_pre) * (1 - discount) + (post_gain - loss_vs_post)
     elected = None
     if is_new_build:
-        elected = "old" if old_method_tax <= new_method_tax else "new"
-        cgt_tax = min(old_method_tax, new_method_tax)
-        if elected == "old":
-            taxable = old_taxable
-            losses_applied = old_losses_applied
-            losses_expired = carried_loss - old_losses_applied
-
+        elected = "old" if old["cgt_tax"] <= new_method_tax else "new"
+    if elected == "old":
+        cgt_tax, taxable = old["cgt_tax"], old["taxable_capital_gain"]
+        losses_applied = old["carried_loss_applied"]
     else:
-        cgt_tax = new_method_tax
+        cgt_tax, taxable = new_method_tax, pre_taxable + post_taxable
 
-    after_tax_cg = gross_cg - cgt_tax - recapture_tax
     return {
-        "sale_price": round(sale_proceeds, 2),
-        "selling_costs": round(selling_costs, 2),
-        "net_proceeds": round(net_proceeds, 2),
-        "cost_base": round(cost_base, 2),
-        "div43_claimed": round(div43_claimed, 2),
-        "adjusted_cost_base": round(adjusted_cost_base, 2),
-        "gross_cg": round(gross_cg, 2),
-        "div40_recapture": round(div40_recapture, 2),
-        "recapture_tax": round(recapture_tax, 2),
-        "cgt_discount_applied": discount,
-        "discount_eligible": hold_years >= 1,
+        **old,
         "taxable_capital_gain": round(taxable, 2),
         "cgt_tax": round(cgt_tax, 2),
-        "after_tax_cg": round(after_tax_cg, 2),
+        "after_tax_cg": round(old["gross_cg"] - cgt_tax - old["recapture_tax"], 2),
         "carried_loss_applied": round(losses_applied, 2),
-        "carried_loss_expired": round(losses_expired, 2),
+        "carried_loss_expired": round(carried_loss - losses_applied, 2),
         "regime": "indexation_30min",
         "pre_gain": round(pre_gain, 2),
         "post_gain": round(post_gain, 2),
-        "pre_tax": round(pre_tax, 2),
-        "post_tax": round(post_tax, 2),
+        "pre_tax": round(tax["discounted"], 2),
+        "post_tax": round(tax["indexed"], 2),
         "value_at_2027": round(value_2027, 2),
         "indexed_cost_base": round(indexed_cb, 2),
-        "min_tax_applied": (min_tax_applies and post_gain > 0 and mtr < CGT_MIN_TAX_RATE
-                            and elected != "old"),
+        "min_tax_applied": tax["top_up"] >= 1 and elected != "old",
         "elected": elected,
-        "old_method_tax": round(old_method_tax, 2),
+        "old_method_tax": old["cgt_tax"],
         "new_method_tax": round(new_method_tax, 2),
     }
 
@@ -1242,6 +1261,10 @@ def irr(cashflows, lo=-0.99, hi=1.0, tol=1e-7):
         else:
             lo, f_lo = mid, f_mid
     return (lo + hi) / 2
+
+
+def _round4(rate):
+    return round(rate, 4) if rate is not None else None
 
 
 def npv(cashflows, rate):
@@ -1349,40 +1372,59 @@ def yield_on_cost(stabilised_net_rent, total_cash_in):
     return round(stabilised_net_rent / total_cash_in, 4) if total_cash_in else 0.0
 
 
+def invest_in_index(cash_invested, contributions, annual_return, years, mtr=0.0,
+                    dist_yield=0.0, pre_years=None, inflation=0.0):
+    """
+    Put `cash_invested` plus each year's contribution (paid in at year end) into an index
+    fund. Distributions are taxed every year at `mtr` and the net reinvested; growth is only
+    taxed on sale. Returns the yearly balances and the gain on sale: (discounted part before
+    the discount, part indexed from 1 July 2027). `pre_years` = years before that date;
+    None keeps the whole gain under the ordinary discount.
+    """
+    growth = annual_return - dist_yield
+    balance = cost = cash_invested
+    pre_gain, indexed = 0.0, None
+    if pre_years is not None and pre_years <= 0:
+        indexed = cash_invested
+    curve = []
+    for y in range(years):
+        added = balance * dist_yield * (1 - mtr)
+        if y < len(contributions):
+            added += contributions[y]
+        if indexed is not None:
+            indexed = indexed * (1 + inflation) + added
+        elif pre_years is not None and pre_years < y + 1:   # 1 July 2027 falls in this year
+            part = pre_years - y
+            value = balance * (1 + growth) ** part
+            pre_gain = value - cost
+            indexed = value * (1 + inflation) ** (1 - part) + added
+        balance = balance * (1 + growth) + added
+        cost += added
+        curve.append(balance)
+    if indexed is None:
+        return curve, (max(0.0, balance - cost), 0.0)
+    return curve, (max(0.0, pre_gain), max(0.0, balance - indexed + min(0.0, pre_gain)))
+
+
 def benchmark_projection(cash_invested, annual_out_of_pocket, benchmark_return,
                          sale_year, mode="lump_deposit", mtr=0.0, dist_yield=0.0,
-                         cgt_discount=0.50):
+                         cgt_discount=0.50, pre_years=None, inflation=0.0, exit_tax=None):
     """
     Opportunity cost: what if the same money went into a liquid alternative (ETF/super)
     compounding at benchmark_return? lump_deposit invests only the initial equity;
     match_cashflows additionally invests each year's net out-of-pocket holding cost.
-
-    With mtr > 0 the comparison is AFTER TAX (fair against the property's after-tax
-    cashflows): the distribution portion of the return (dist_yield) is taxed annually
-    at the investor's marginal rate and reinvested net (adding to the cost base), and
-    the growth portion is taxed at exit as a discounted capital gain. mtr=0 reproduces
-    the legacy pre-tax compounding exactly.
+    With mtr > 0 it is AFTER TAX, on the same CGT rules as the property.
+    `exit_tax(pre_gain, indexed_gain)` prices the sale; default is the discount at `mtr`.
     """
+    contributions = ([max(0.0, -c) for c in annual_out_of_pocket[:sale_year]]
+                     if mode == "match_cashflows" else [])
+    curve, (pre, post) = invest_in_index(
+        cash_invested, contributions, benchmark_return, sale_year, mtr,
+        dist_yield if mtr > 0 else 0.0, pre_years, inflation)
     if mtr <= 0:
-        fv = cash_invested * (1 + benchmark_return) ** sale_year
-        if mode == "match_cashflows":
-            for y in range(sale_year):
-                contrib = max(0.0, -annual_out_of_pocket[y]) if y < len(annual_out_of_pocket) else 0.0
-                fv += contrib * (1 + benchmark_return) ** (sale_year - y - 1)
-        return round(fv, 2)
-
-    growth = benchmark_return - dist_yield
-    balance = cost_base = cash_invested
-    for y in range(sale_year):
-        dist_net = balance * dist_yield * (1 - mtr)
-        balance = balance * (1 + growth) + dist_net
-        cost_base += dist_net
-        if mode == "match_cashflows" and y < len(annual_out_of_pocket):
-            contrib = max(0.0, -annual_out_of_pocket[y])
-            balance += contrib
-            cost_base += contrib
-    exit_cgt = max(0.0, balance - cost_base) * (1 - cgt_discount) * mtr
-    return round(balance - exit_cgt, 2)
+        return round(curve[-1], 2)
+    tax = exit_tax(pre, post) if exit_tax else pre * (1 - cgt_discount) * mtr + post * mtr
+    return round(curve[-1] - tax, 2)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1431,7 +1473,7 @@ class AssetProjection:
 
         # Interest-rate path: fixed period then revert to variable, plus optional spike.
         rate_schedule = self._build_rate_schedule(rate)
-        use_monthly = inp.get("amortisation") == "monthly" or rate_schedule is not None
+        use_monthly = inp.get("amortisation") != "annual" or rate_schedule is not None
         if use_monthly:
             self.loan = loan_schedule_monthly(loan_amount, rate, int(inp["loan_term_years"]),
                                               int(inp["io_period_years"]), inp["loan_type"],
@@ -1524,6 +1566,7 @@ class AssetProjection:
             reno_value_uplift[yr] = reno_value_uplift.get(yr, 0.0) + float(ev.get("value_uplift", 0.0))
             reno_rent_uplift[yr] = reno_rent_uplift.get(yr, 0.0) + \
                 float(ev.get("weekly_rent_uplift", 0.0)) * 52 * float(inp["occupancy_rate"])
+        self.reno_capex = reno_capex
         self.reno_capex_total = sum(reno_capex.values())
 
         years_out = []
@@ -1577,7 +1620,8 @@ class AssetProjection:
                 # correct even when the amount straddles a bracket boundary (a flat
                 # marginal rate misprices those years — external review finding #1).
                 without = income_tax(salary, ph, hecs, med, year=row_cal_year)["total"]
-                with_ = income_tax(salary + share_amt, ph, hecs, med, year=row_cal_year)["total"]
+                with_ = income_tax(salary + share_amt, ph, hecs, med, year=row_cal_year,
+                                   investment_loss=-share_amt)["total"]
                 return round(without - with_, 2)
 
             sal1, sal2 = inv1_income * ig, inv2_income * ig
@@ -1706,9 +1750,20 @@ class AssetProjection:
 #  MAIN MODEL
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _personal_rental(row, share, structure):
+    """The part of a year's rental result that reaches an owner's personal tax return."""
+    if structure not in ("individual", "trust"):
+        return 0.0   # stays inside the SMSF / company
+    if structure == "individual" and not row["ng_quarantined"]:
+        return row["net_taxable"] * share * row["ng_open_share"]
+    return max(0.0, row["net_taxable"] - row["loss_absorbed"]) * share   # profit after stored losses
+
+
 class PropertyModel:
     def __init__(self, inp):
         self.inp = {**DEFAULTS, **inp}
+        if "hold_period_years" in inp and "target_sale_year" not in inp:
+            self.inp["target_sale_year"] = inp["hold_period_years"]   # one setting, two names
 
     def run(self):
         inp = self.inp
@@ -1758,66 +1813,65 @@ class PropertyModel:
         sale_year_cal = proj.acquisition_year + sale_year - 1
         # Marginal rate at sale reflects wages grown to the sale year.
         ig_sale = (1 + float(inp.get("income_growth_rate", 0))) ** (sale_year - 1)
+        sp = structure_params(structure, company_rate)
+        flat_rate = sp["flat_tax_rate"]   # SMSF / company: entity-level rate
+        fixed_rate = flat_rate if flat_rate is not None \
+            else float(inp.get("marginal_rate_override", 0)) or None
+        salary_sale = (inv1_income * ig_sale, inv2_income * ig_sale)
+        shares = (inv1_share, inv2_share)
+        # Taxable income the gain sits on top of. The portfolio passes each owner's figure
+        # with their other rentals and any gains already made that year.
+        base_income = inp.get("_income_at_sale") or [
+            sal + _personal_rental(sy, sh, structure) for sal, sh in zip(salary_sale, shares)]
+
+        def _taxers(incomes):
+            return [GainTax(fixed_rate, incomes[i], sale_year_cal, float(inp[f"inv{i+1}_medicare_rate"]),
+                            bool(inp[f"inv{i+1}_private_health"])) for i in (0, 1)]
+
+        taxer1, taxer2 = _taxers(base_income)
         if structure == "individual":
-            mtr1_cgt = marginal_rate(inv1_income * ig_sale, float(inp["inv1_medicare_rate"]), year=sale_year_cal)
-            mtr2_cgt = marginal_rate(inv2_income * ig_sale, float(inp["inv2_medicare_rate"]), year=sale_year_cal)
             disc1 = float(inp["inv1_cgt_discount"])
             disc2 = float(inp["inv2_cgt_discount"])
         else:
-            sp = structure_params(structure, company_rate)
-            if sp["flat_tax_rate"] is not None:
-                # SMSF / company: entity-level flat rate.
-                mtr1_cgt = mtr2_cgt = sp["flat_tax_rate"]
-            else:
-                # Trust: gains distribute to each beneficiary at THEIR marginal rate
-                # (consistent with the per-year trust income treatment).
-                mtr1_cgt = marginal_rate(inv1_income * ig_sale, float(inp["inv1_medicare_rate"]),
-                                         year=sale_year_cal)
-                mtr2_cgt = marginal_rate(inv2_income * ig_sale, float(inp["inv2_medicare_rate"]),
-                                         year=sale_year_cal)
             disc1 = disc2 = sp["cgt_discount"]
+        mtr1_cgt, mtr2_cgt = (fixed_rate if fixed_rate is not None else
+                              marginal_rate(salary_sale[i], float(inp[f"inv{i+1}_medicare_rate"]),
+                                            year=sale_year_cal) for i in (0, 1))
 
         # CGT under the 2026-27 reform (apportioned across 1 Jul 2027). Per investor,
         # then summed into the combined position. Quarantined rental losses still
         # carried at the sale year are deductible against the capital gain.
+        # The new rules cover individuals and trusts only: a complying SMSF keeps its
+        # one-third discount, and a company has neither discount nor indexation.
         inflation = float(inp["inflation_rate"])
         is_new_build = inp.get("new_or_established") == "New"
-        force_old_cgt = bool(inp.get("_force_old_regime", False))
+        force_old_cgt = bool(inp.get("_force_old_regime", False)) or flat_rate is not None
         # The portfolio passes each owner's POOLED balance: stored losses from any of their
         # properties count against the gain on whichever one is sold.
         carried_inv1, carried_inv2 = inp.get("_carried_at_sale") or (
             sy.get("carried_loss", 0.0) * inv1_share, sy.get("carried_loss", 0.0) * inv2_share)
 
-        def _cgt(cb, sp_price, sc, d43, d40, mtr, disc, pp_sh, closs):
+        def _cgt(share, taxer, disc, closs):
+            args = [x * share for x in (cost_base, sale_price, selling_costs, div43_claimed,
+                                        div40_recapture)] + [sale_year, taxer, disc]
             if force_old_cgt:
-                res = cgt_calculation(cb, sp_price, sc, d43, d40, sale_year, mtr, disc,
-                                      carried_loss=closs)
-                res["regime"] = "discount_50"
-                return res
-            return cgt_calculation_apportioned(cb, sp_price, sc, d43, d40, sale_year, mtr, disc,
-                                               proj.acquisition_year, sale_year_cal, cap_growth,
-                                               inflation, pp_sh, is_new_build, carried_loss=closs,
-                                               min_tax_applies=structure in ("individual", "trust"),
-                                               pre_years=proj.pre_reform_years)
+                return cgt_calculation(*args, carried_loss=closs,
+                                       loss_after_discount=structure == "smsf")
+            return cgt_calculation_apportioned(
+                *args, inflation, pp * share, proj.pre_reform_years, is_new_build,
+                carried_loss=closs,
+                capex_by_year={y: v * share for y, v in proj.reno_capex.items() if y <= sale_year})
 
-        cgt_inv1 = _cgt(cost_base * inv1_share, sale_price * inv1_share, selling_costs * inv1_share,
-                        div43_claimed * inv1_share, div40_recapture * inv1_share, mtr1_cgt, disc1,
-                        pp * inv1_share, carried_inv1)
-        cgt_inv2 = _cgt(cost_base * inv2_share, sale_price * inv2_share, selling_costs * inv2_share,
-                        div43_claimed * inv2_share, div40_recapture * inv2_share, mtr2_cgt, disc2,
-                        pp * inv2_share, carried_inv2)
-        cgt_combined = _cgt(cost_base, sale_price, selling_costs, div43_claimed, div40_recapture,
-                            mtr1_cgt * inv1_share + mtr2_cgt * inv2_share,
-                            disc1 * inv1_share + disc2 * inv2_share, pp, carried_inv1 + carried_inv2)
-        # Combined headline figures = sum of the two individual positions (more accurate).
-        cgt_combined["cgt_tax"] = round(cgt_inv1["cgt_tax"] + cgt_inv2["cgt_tax"], 2)
-        cgt_combined["recapture_tax"] = round(cgt_inv1["recapture_tax"] + cgt_inv2["recapture_tax"], 2)
-        cgt_combined["after_tax_cg"] = round(cgt_inv1["after_tax_cg"] + cgt_inv2["after_tax_cg"], 2)
-        cgt_combined["taxable_capital_gain"] = round(cgt_inv1["taxable_capital_gain"] + cgt_inv2["taxable_capital_gain"], 2)
-        for _k in ("pre_tax", "post_tax", "pre_gain", "post_gain",
-                   "carried_loss_applied", "carried_loss_expired"):
-            if _k in cgt_inv1 and _k in cgt_inv2:
-                cgt_combined[_k] = round(cgt_inv1[_k] + cgt_inv2[_k], 2)
+        cgt_inv1 = _cgt(inv1_share, taxer1, disc1, carried_inv1)
+        cgt_inv2 = _cgt(inv2_share, taxer2, disc2, carried_inv2)
+        # Combined position = the two owners' positions added together.
+        cgt_combined = {k: round(v + cgt_inv2[k], 2)
+                        if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+                        for k, v in cgt_inv1.items()}
+        cgt_combined["cgt_discount_applied"] = (cgt_inv1["cgt_discount_applied"] * inv1_share
+                                                + cgt_inv2["cgt_discount_applied"] * inv2_share)
+        if "min_tax_applied" in cgt_inv1:
+            cgt_combined["min_tax_applied"] = cgt_inv1["min_tax_applied"] or cgt_inv2["min_tax_applied"]
 
         # One set of words for the CGT rules, used by every label. A new-build election is
         # only named when both owners elect the same way.
@@ -1846,10 +1900,14 @@ class PropertyModel:
                 "ng_benefit_impact": round(ng_benefit_new - ng_benefit_old, 2),
                 "after_tax_cg_old": round(after_tax_cg_old, 2),
                 "after_tax_cg_new": round(after_tax_cg_new, 2),
+                "irr_old": old["kpis"]["irr"], "irr_new": _round4(irr(
+                    [-cash_invested] + [years_out[i]["after_tax_cf"] for i in range(sale_year - 1)]
+                    + [sy["after_tax_cf"] + cgt_combined["net_proceeds"] - sy["loan_balance"]
+                       - cgt_combined["cgt_tax"] - cgt_combined["recapture_tax"]])),
                 "cg_impact": round(after_tax_cg_new - after_tax_cg_old, 2),
                 "total_impact": round((ng_benefit_new - ng_benefit_old)
                                       + (after_tax_cg_new - after_tax_cg_old), 2),
-                "reforms_apply": not (proj.grandfathered or is_new_build),
+                "reforms_apply": not (proj.grandfathered or is_new_build or structure == "smsf"),
             }
 
         # ── Portfolio metrics ──
@@ -1883,7 +1941,7 @@ class PropertyModel:
         inflation = float(inp["inflation_rate"])
         mtr1 = marginal_rate(inv1_income, float(inp["inv1_medicare_rate"]))
         mtr2 = marginal_rate(inv2_income, float(inp["inv2_medicare_rate"]))
-        mtr_blended = mtr1 * inv1_share + mtr2 * inv2_share
+        mtr_blended = flat_rate if flat_rate is not None else mtr1 * inv1_share + mtr2 * inv2_share
 
         # Unlevered (all-cash) cashflow vector: no loan, so no interest, principal,
         # LMI or loan-establishment cost. Property income is taxed at the blended MTR.
@@ -1915,15 +1973,30 @@ class PropertyModel:
         land_value = float(inp.get("land_value", 0))
         land_to_asset = round(land_value / pp, 4) if land_value else None
 
-        # Opportunity-cost benchmark — AFTER TAX (distributions taxed annually at the
-        # blended marginal rate, growth taxed at exit with the 50% discount) so the
-        # comparison against the property's after-tax cashflows is fair.
+        # Opportunity-cost benchmark — AFTER TAX, on the same terms as the property:
+        # distributions taxed each year, and the sale taxed at the same brackets under the
+        # same rules (the 2027 CGT changes cover shares and funds as well as property).
         benchmark_ret = float(inp.get("benchmark_return", 0.075))
         bench_mode = inp.get("benchmark_contrib_mode", "lump_deposit")
-        mtr_bench = mtr1_cgt * inv1_share + mtr2_cgt * inv2_share
-        benchmark_wealth = benchmark_projection(cash_invested, atcf_series, benchmark_ret,
-                                                sale_year, bench_mode, mtr=mtr_bench,
-                                                dist_yield=float(inp.get("benchmark_dist_yield", 0.02)))
+        index_taxers = _taxers(salary_sale)
+
+        def _index_exit_tax(pre, post):
+            total = 0.0
+            for t, sh, d in zip(index_taxers, shares, (disc1, disc2)):
+                part = t.split(pre * sh * (1 - (d if sale_year >= 1 else 0)), post * sh)
+                total += part["discounted"] + part["indexed"]
+            return total
+
+        index_args = dict(mtr=mtr1_cgt * inv1_share + mtr2_cgt * inv2_share,
+                          dist_yield=float(inp.get("benchmark_dist_yield", 0.02)),
+                          pre_years=None if force_old_cgt else proj.pre_reform_years,
+                          inflation=inflation)
+        benchmark_wealth = benchmark_projection(cash_invested, atcf_series, benchmark_ret, sale_year,
+                                                bench_mode, exit_tax=_index_exit_tax, **index_args)
+        # Year-by-year version for buy-vs-rentvest: always adds the holding costs.
+        invest_curve, _gains = invest_in_index(
+            cash_invested, [max(0.0, -c) for c in atcf_series], benchmark_ret, sale_year, **index_args)
+        invest_curve[-1] -= _index_exit_tax(*_gains)
         excess_vs_benchmark = round((irr_levered or 0) - benchmark_ret, 4)
 
         returns = {
@@ -1947,6 +2020,7 @@ class PropertyModel:
             "terminal_value": tv,
             "benchmark_return": benchmark_ret,
             "benchmark_terminal_wealth": benchmark_wealth,
+            "invest_curve": [round(v, 2) for v in invest_curve],
             "property_terminal_wealth": round(total_wealth_sale, 2),
             "excess_vs_benchmark": excess_vs_benchmark,
             "beats_benchmark": total_wealth_sale > benchmark_wealth,
@@ -2040,7 +2114,8 @@ class PropertyModel:
                 "applied_cgt_discount": round(applied_discount, 4),
                 "cgt_treatment": treatment,
                 "cgt_treatment_by_year": [_treatment(h)["short"] for h in range(1, 31)],
-                "applied_tax_rate": round(mtr1_cgt * inv1_share + mtr2_cgt * inv2_share, 4),
+                "applied_tax_rate": round(cgt_combined["cgt_tax"] / cgt_combined["taxable_capital_gain"], 4)
+                if cgt_combined["taxable_capital_gain"] > 0 else 0.0,
                 "borrowing_cost_y1": years_out[0].get("borrowing_cost", 0),
                 "bracket_year": int(proj.acquisition_year),
                 "fy_label_purchase": f"FY{purchase_fy}-{(purchase_fy + 1) % 100:02d}",
@@ -2081,14 +2156,10 @@ class PropertyModel:
             mtr = marginal_rate(income, med, year=py)
             tax_salary = income_tax(income, phealth, hecs, med, year=py)
             y1 = years[0]
-            if structure == "individual" and not y1.get("ng_quarantined"):
-                rental_share = y1["net_taxable"] * share * y1["ng_open_share"]
-            elif structure == "trust":
-                rental_share = max(0.0, y1["net_taxable"] - y1.get("loss_absorbed", 0)) * share
-            else:
-                rental_share = 0.0   # entity-quarantined: nothing reaches the personal return
+            rental_share = _personal_rental(y1, share, structure)
             combined_income = income + rental_share
-            tax_combined = income_tax(combined_income, phealth, hecs, med, year=py)
+            tax_combined = income_tax(combined_income, phealth, hecs, med, year=py,
+                                      investment_loss=-rental_share)
             ng_saving_y1 = tax_salary["total"] - tax_combined["total"]
             cum_ng = sum(y["ng_saving_inv1" if key == "inv1" else "ng_saving_inv2"]
                          for y in years[:sale_year])
@@ -2147,15 +2218,10 @@ class PropertyModel:
                 yo = years[i]
                 cal = yo["calendar_year"]
                 income_y = income * (1 + income_growth) ** i
-                if structure == "individual" and not yo.get("ng_quarantined"):
-                    rental_share = yo["net_taxable"] * share * yo["ng_open_share"]
-                elif structure == "trust":
-                    # only positive trust income (after absorbing carried losses) distributes
-                    rental_share = max(0.0, yo["net_taxable"] - yo.get("loss_absorbed", 0)) * share
-                else:
-                    rental_share = 0.0   # quarantined in the entity (or post-reform individual)
+                rental_share = _personal_rental(yo, share, structure)
                 without = income_tax(income_y, ph, hecs, med, year=cal, super_contribution=sc)
-                with_ = income_tax(income_y + rental_share, ph, hecs, med, year=cal, super_contribution=sc)
+                with_ = income_tax(income_y + rental_share, ph, hecs, med, year=cal, super_contribution=sc,
+                                   investment_loss=-rental_share)
                 brk = brackets_for_year(cal)
                 rate = next((r for lo, hi, b, r in brk if income_y + rental_share <= hi), brk[-1][3])
                 out[key].append({
@@ -2202,7 +2268,7 @@ class PropertyModel:
             lines.append((f"Taxable capital gain ({'after ' if discount > 0 else ''}{disc})",
                           c["taxable_capital_gain"]))
         if c.get("carried_loss_expired", 0) > 0.5:
-            lines.append(("Carried losses unused (expire with sale)", -c["carried_loss_expired"]))
+            lines.append(("Stored losses still unused (carry forward)", -c["carried_loss_expired"]))
         lines += [
             ("Div40 plant recapture (ordinary income)", c["div40_recapture"]),
             ("Recapture tax", c["recapture_tax"]),
@@ -2291,6 +2357,24 @@ class PropertyModel:
         if inp["new_or_established"] == "Established" and not inp.get("qs_report_available", True):
             add("warn", "Established property — Div 40 plant restricted (s.40-27, post May 2017)")
 
+        if inp.get("first_home_buyer", False) and not inp.get("stamp_duty_override", 0):
+            add("warn", "First home duty concession assumed — it requires living in the home first, "
+                        "so it is not available if the property is rented out from settlement"
+                if inp["state"] not in ("TAS", "NT")
+                else f"No first home duty concession applies in {inp['state']}")
+
+        if not float(inp.get("land_value", 0)) and not float(inp.get("land_tax", 0)) \
+                and inp["state"] != "NT":
+            add("info", "Land tax not included — enter the land value (Advanced) to estimate it")
+
+        structure = inp.get("ownership_structure", "individual")
+        bought = (int(inp["year_of_purchase"]), int(inp.get("purchase_month", 6)))
+        if structure == "smsf" and kpis["loan_amount"] > 0 and bought >= (2026, 8):
+            add("error", "SMSFs can no longer take out a new loan to buy residential property "
+                         "(from 10 August 2026) — only a cash purchase is possible")
+        if structure == "trust" and bought[0] + sale_year - 1 >= 2028:
+            add("info", "The 30% minimum tax on discretionary trusts from 1 July 2028 is not modelled")
+
         if inp.get("foreign_purchaser", False):
             add("warn", "Foreign purchaser additional duty applies")
 
@@ -2301,7 +2385,7 @@ class PropertyModel:
             add("info", "Income disparity >$40k — consider split optimisation")
 
         if inp.get("inv1_hecs_debt") or inp.get("inv2_hecs_debt"):
-            add("info", "HECS/HELP debt increases effective marginal rate")
+            add("info", "HECS/HELP: rental losses are added back, so they do not cut your repayments")
 
         rental_y1 = y1["effective_rental"]
         if rental_y1 > 0 and y1["interest"] / rental_y1 > 0.35:
@@ -2345,7 +2429,8 @@ def _portfolio_tax_benefit(pooled_income_by_inv, pcfg, year=None, years_elapsed=
         hecs = bool(pcfg[f"{key}_hecs_debt"])
         med = float(pcfg[f"{key}_medicare_rate"])
         t0 = income_tax(other, ph, hecs, med, year=year)["total"]
-        t1 = income_tax(other + pooled, ph, hecs, med, year=year)["total"]
+        t1 = income_tax(other + pooled, ph, hecs, med, year=year,
+                        investment_loss=-pooled)["total"]
         detail[key] = round(t0 - t1, 2)
         benefit += t0 - t1
     return benefit, detail
@@ -2556,12 +2641,29 @@ class PortfolioModel:
         # (distributions taxed annually at the blended marginal rate, discounted CGT at exit).
         bench_ret = float(pcfg["benchmark_return"])
         bench_dy = float(pcfg.get("benchmark_dist_yield", 0.02))
-        mtr_b = (marginal_rate(float(pcfg["inv1_other_income"]), float(pcfg["inv1_medicare_rate"]))
-                 + marginal_rate(float(pcfg["inv2_other_income"]), float(pcfg["inv2_medicare_rate"]))) / 2
-        benchmark_wealth = sum(
-            benchmark_projection(a["cash_used"], [], bench_ret, end - a["acq_year"] + 1,
-                                 mtr=mtr_b, dist_yield=bench_dy)
-            for a in assets if a["cash_used"] > 0)
+        # Everything is sold at the horizon, so the tranches' gains are taxed together, split
+        # equally between the owners and stacked on that year's salaries.
+        incomes = [float(pcfg[o + "_other_income"]) * (1 + float(pcfg.get("income_growth_rate", 0)))
+                   ** (end - start) for o in ("inv1", "inv2")]
+        medicare = [float(pcfg[o + "_medicare_rate"]) for o in ("inv1", "inv2")]
+        flat = structure_params(structure, float(pcfg.get("company_tax_rate", 0.30)))
+        rate, disc = flat["flat_tax_rate"], flat["cgt_discount"]
+        mtr_b = rate if rate is not None else sum(
+            marginal_rate(i, m, year=end) for i, m in zip(incomes, medicare)) / 2
+        benchmark_wealth = pre_gains = post_gains = 0.0
+        for a in assets:
+            if a["cash_used"] <= 0:
+                continue
+            curve, (pre, post) = invest_in_index(
+                a["cash_used"], [], bench_ret, end - a["acq_year"] + 1, mtr_b, bench_dy,
+                None if rate is not None
+                else years_before_reform(a["acq_year"], int(a["run_pin"].get("purchase_month", 6))),
+                inflation)
+            benchmark_wealth += curve[-1]
+            pre_gains, post_gains = pre_gains + pre, post_gains + post
+        for i, m in zip(incomes, medicare):
+            tax = GainTax(rate, i, end, m).split(pre_gains / 2 * (1 - disc), post_gains / 2)
+            benchmark_wealth -= tax["discounted"] + tax["indexed"]
         final_wealth = timeline[-1]["portfolio_wealth"]
 
         # Health
@@ -2681,16 +2783,20 @@ class PortfolioModel:
                 personal[o] += profit - used
 
             before_sales = sum(pool.values())
+            gains = dict.fromkeys(owners, 0.0)   # taxable gains already made this year
+            ig = (1 + float(self.pcfg.get("income_growth_rate", 0))) ** (c - start)
             for a, li in held:
                 if not a["personal"] or li != a["sale_year"] - 1:
                     continue
-                own = a["res"]["years"][li]["carried_loss"]
-                if any(abs(pool[o] - own * a[o + "_share"]) > 1 for o in owners):
-                    a["res"] = PropertyModel({**a["run_pin"],
-                                              "_carried_at_sale": [pool[o] for o in owners]}).run()
-                    a["net_sale_proceeds"] = a["res"]["portfolio"]["net_sale_proceeds"]
+                a["res"] = PropertyModel({
+                    **a["run_pin"], "_carried_at_sale": [pool[o] for o in owners],
+                    "_income_at_sale": [float(self.pcfg[o + "_other_income"]) * ig + personal[o]
+                                        + gains[o] for o in owners]}).run()
+                a["net_sale_proceeds"] = a["res"]["portfolio"]["net_sale_proceeds"]
                 for o in owners:
                     pool[o] = a["res"]["cgt"][o].get("carried_loss_expired", 0.0)
+                    gains[o] += (a["res"]["cgt"][o]["taxable_capital_gain"]
+                                 + max(0.0, a["res"]["cgt"][o]["div40_recapture"]))
             out[c] = {"personal": personal, "stored_before_sales": before_sales,
                       "stored": sum(pool.values()), "land_tax": plt["total"],
                       "land_tax_by_state": plt["by_state"]}
@@ -2810,6 +2916,7 @@ def portfolio_velocity(portfolio_inp):
     release_lvr = float(pcfg["equity_release_lvr"])
     buffer = float(pcfg["min_release_buffer"])
     rent_growth = float(DEFAULTS["rent_growth_rate"])
+    state = pcfg.get("velocity_template_state", DEFAULTS["state"])
     base_price = float(pcfg["velocity_template_price"])
     dep_pct = float(pcfg["velocity_template_deposit_pct"])
 
@@ -2832,7 +2939,7 @@ def portfolio_velocity(portfolio_inp):
         # Next property at today's (grown) price.
         price = base_price * (1 + growth) ** c
         deposit_needed = price * dep_pct
-        acq_costs = acquisition_costs(price, "VIC", price * (1 - dep_pct),
+        acq_costs = acquisition_costs(price, state, price * (1 - dep_pct),
                                       1 - dep_pct, {"first_home_buyer": False})
         all_in_deposit = deposit_needed + acq_costs["total"]
         new_loan = price * (1 - dep_pct)
@@ -2840,7 +2947,7 @@ def portfolio_velocity(portfolio_inp):
 
         gross_rent = new_rent * 52 + sum(
             o["weekly_rent"] * 52 * (1 + rent_growth) ** (c - o["buy_year"]) for o in owned)
-        avg_rate = float(DEFAULTS["interest_rate"])
+        avg_rate = float(pcfg.get("velocity_template_rate", DEFAULTS["interest_rate"]))
         serv = serviceability_check(total_debt + new_loan, avg_rate, gross_rent, pcfg,
                                     years_elapsed=c)
 
@@ -2922,6 +3029,8 @@ def optimise_split(inp):
             + m["cgt"]["inv1"]["cgt_tax"] + m["cgt"]["inv1"]["recapture_tax"] \
             + m["cgt"]["inv2"]["cgt_tax"] + m["cgt"]["inv2"]["recapture_tax"]
 
+    if fifty_tax - best["combined_tax"] < 1:   # nothing to gain: do not suggest a lopsided split
+        best = {"inv1_pct": 0.5, "combined_tax": fifty_tax}
     saving = fifty_tax - best["combined_tax"]
     return {
         "optimal_inv1_pct": best["inv1_pct"],
@@ -3033,37 +3142,12 @@ def buy_vs_rent(inp):
     m = PropertyModel({**full, "_skip_regime_comparison": True}).run()
     sale_year = m["meta"]["sale_year"]
     years = m["years"]
-    cash_invested = m["kpis"]["cash_invested"]
     bench = float(full.get("benchmark_return", 0.075))
 
-    # After-tax investing, symmetric with the property side: distributions taxed
-    # annually at the blended marginal rate; growth CGT (50% discount) applied only
-    # in the final year — just as the buy curve adds the after-tax gain only at sale.
-    s1 = float(full["inv1_ownership_pct"]) if full["ownership_type"] == "Tenants in Common" else 0.5
-    py = int(full["year_of_purchase"])
-    mtr = marginal_rate(float(full["inv1_other_income"]), float(full["inv1_medicare_rate"]), year=py) * s1 \
-        + marginal_rate(float(full["inv2_other_income"]), float(full["inv2_medicare_rate"]), year=py) * (1 - s1)
-    dist_yield = float(full.get("benchmark_dist_yield", 0.02))
-    growth = bench - dist_yield
-
-    buy_curve, invest_curve = [], []
-    portfolio = cost_base = cash_invested   # invest the would-be deposit instead of buying
-    for i in range(sale_year):
-        y = years[i]
-        owning_out_of_pocket = -min(0.0, y["after_tax_cf"])   # what you'd tip in to hold it
-        dist_net = portfolio * dist_yield * (1 - mtr)
-        portfolio = portfolio * (1 + growth) + dist_net + owning_out_of_pocket
-        cost_base += dist_net + owning_out_of_pocket
-        pw = portfolio
-        if i == sale_year - 1:
-            pw -= max(0.0, portfolio - cost_base) * 0.5 * mtr   # exit CGT, 50% discount
-        invest_curve.append(round(pw, 2))
-        if i == sale_year - 1:
-            # realized: net sale proceeds (after loan, selling costs and CGT) + banked CF
-            bw = m["portfolio"]["net_sale_proceeds"] + y["cum_atcf"]
-        else:
-            bw = y["equity"] + y["cum_atcf"]   # paper wealth while still holding
-        buy_curve.append(round(bw, 2))
+    invest_curve = m["returns"]["invest_curve"]   # after tax, same rules as the property
+    buy_curve = [round(y["equity"] + y["cum_atcf"], 2) for y in years[:sale_year]]   # paper wealth
+    # final year realized: net sale proceeds (after loan, selling costs and CGT) + banked CF
+    buy_curve[-1] = round(m["portfolio"]["net_sale_proceeds"] + years[sale_year - 1]["cum_atcf"], 2)
 
     crossover = next((i + 1 for i in range(sale_year) if buy_curve[i] > invest_curve[i]), None)
     verdict = "Buying" if buy_curve[-1] > invest_curve[-1] else "Rentvesting (index)"
@@ -3185,7 +3269,7 @@ def sensitivity_table(base_inputs, table_id):
     tables = {
         1: {"v1": ("capital_growth_rate", [0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09]),
             "v2": ("interest_rate", [0.04, 0.05, 0.06, 0.065, 0.07, 0.08, 0.09]),
-            "metric": "irr", "title": "10-Year IRR (%)"},
+            "metric": "irr", "title": f"{int(base['target_sale_year'])}-Year IRR (%)"},
         2: {"v1": ("weekly_rent", [350, 450, 550, 600, 650, 700, 800]),
             "v2": ("interest_rate", [0.04, 0.05, 0.06, 0.065, 0.07, 0.08, 0.09]),
             "metric": "yr1_atcf_weekly", "title": "Yr1 Weekly After-Tax Cashflow"},
@@ -3217,6 +3301,7 @@ def sensitivity_table(base_inputs, table_id):
 # ─────────────────────────────────────────────────────────────────────────────
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 86_400   # let browsers keep scripts, font and logos for a day
 
 # Public hosting mode (set PUBLIC_MODE=1 on the host): server-side scenario storage is
 # disabled (shared disk = other people's income data) and the frontend switches to
@@ -3259,8 +3344,10 @@ def validate_inputs(inp):
 
     # Cross-field rules
     if "io_period_years" in inp or "loan_term_years" in inp:
-        if num("io_period_years", DEFAULTS["io_period_years"]) > num("loan_term_years", DEFAULTS["loan_term_years"]):
-            errors.append({"key": "io_period_years", "msg": "IO period cannot exceed the loan term"})
+        if inp.get("loan_type", DEFAULTS["loan_type"]) == "Interest Only" and \
+                num("io_period_years", DEFAULTS["io_period_years"]) >= num("loan_term_years", DEFAULTS["loan_term_years"]):
+            errors.append({"key": "io_period_years",
+                           "msg": "interest-only period must be shorter than the loan term"})
     if "fixed_rate_years" in inp and num("fixed_rate_years") > num("loan_term_years", DEFAULTS["loan_term_years"]):
         errors.append({"key": "fixed_rate_years", "msg": "fixed period cannot exceed the loan term"})
     if "target_sale_year" in inp and "hold_period_years" in inp \
@@ -3702,6 +3789,7 @@ def build_pdf(inp, result):
     risk page. Brand identity (navy/gold) on surfaces; validated data palette
     (blue/aqua/yellow) on chart marks with direct labels. Returns bytes.
     """
+    from xml.sax.saxutils import escape
     from io import BytesIO
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import cm
@@ -4224,8 +4312,8 @@ def build_pdf(inp, result):
                     ("Rent growth", pct(full["rent_growth_rate"])),
                     ("Management fee", pct(full["management_fee_pct"], 1))]),
         ("Ownership", [("Structure", str(full["ownership_structure"]).upper()),
-                       ("Split", f"{full['inv1_name']} {pct(full['inv1_ownership_pct'], 0)} / "
-                                 f"{full['inv2_name']} {pct(1 - full['inv1_ownership_pct'], 0)} ({full['ownership_type']})"),
+                       ("Split", f"{escape(full['inv1_name'])} {pct(full['inv1_ownership_pct'], 0)} / "
+                                 f"{escape(full['inv2_name'])} {pct(1 - full['inv1_ownership_pct'], 0)} ({full['ownership_type']})"),
                        ("Incomes", f"{money(full['inv1_other_income'])} / {money(full['inv2_other_income'])}"),
                        ("Land value", money(full.get("land_value", 0)) if full.get("land_value") else "not supplied (manual land tax)")]),
         ("Growth &amp; exit", [("Capital growth", pct(full["capital_growth_rate"])),
@@ -4235,7 +4323,7 @@ def build_pdf(inp, result):
                                 + (f" @ {pct(full['exit_yield'])}" if full["terminal_valuation_method"] != "growth" else " (price x growth)"))]),
         ("Benchmark", [("Index return", pct(full["benchmark_return"])),
                        ("Distribution yield", pct(full["benchmark_dist_yield"])),
-                       ("Tax basis", "distributions taxed annually; discounted CGT at exit"),
+                       ("Tax basis", "distributions taxed annually; same CGT rules as the property"),
                        ("", "")]),
     ]
     grows = []
@@ -4302,14 +4390,16 @@ def build_pdf(inp, result):
     story.append(Spacer(1, 0.3 * cm))
     rc = result.get("regime_comparison")
     if rc:
-        story.append(Paragraph("What the reforms cost (old law vs current law)", st["h2"]))
+        story.append(Paragraph("What the reforms change (old law vs current law)", st["h2"]))
         story.append(open_table(
             ["Measure", "Old law", "Current law", "Impact"],
             [["Lifetime negative-gearing benefit", money(rc["ng_benefit_old"]),
               money(rc["ng_benefit_new"]), money(rc["ng_benefit_impact"])],
              ["After-tax capital gain", money(rc["after_tax_cg_old"]),
               money(rc["after_tax_cg_new"]), money(rc["cg_impact"])],
-             ["<b>Total impact</b>", "", "", f"<b>{money(rc['total_impact'])}</b>"]],
+             ["Total impact (ignores timing)", "", "", money(rc["total_impact"])],
+             ["<b>After-tax return a year (IRR)</b>", pct(rc["irr_old"]), pct(rc["irr_new"]),
+              f"<b>{pct((rc['irr_new'] or 0) - (rc['irr_old'] or 0))}</b>"]],
             [7 * cm, 3.4 * cm, 3.4 * cm, 3.4 * cm], aligns=["L", "R", "R", "R"]))
     ts = result.get("tax_schedule", {})
     for key, label in (("inv1", full["inv1_name"]), ("inv2", full["inv2_name"])):
@@ -4317,7 +4407,7 @@ def build_pdf(inp, result):
                  pct(r["marginal_rate"], 1), money(r["gearing_benefit"])]
                 for r in ts.get(key, [])]
         if rows:
-            story.append(Paragraph(f"Per-Year Tax Position - {label}", st["h2"]))
+            story.append(Paragraph(f"Per-Year Tax Position - {escape(label)}", st["h2"]))
             story.append(open_table(
                 ["Yr", "FY", "Taxable income", "Total tax", "Marginal", "Property benefit"],
                 rows, [1 * cm, 2.2 * cm, 3.4 * cm, 3.2 * cm, 2.2 * cm, 3.4 * cm]))
@@ -4459,7 +4549,7 @@ def build_pdf(inp, result):
         "Your Inputs page and does not constitute financial, taxation, investment or legal advice. "
         "Projections are assumption-driven estimates, not predictions. Tax treatments reflect "
         "legislation as at the preparation date, including the 2026-27 Federal Budget property "
-        "measures (which may be subject to final legislation). State duty and land tax use the "
+        "measures (Act No. 49 of 2026, as amended). State duty and land tax use the "
         "principal residential schedules. Obtain advice from a registered tax agent, solicitor and "
         "licensed financial adviser before acting. References: ITAA 1997 s.8-1, Div 40, Div 43, "
         "s.110-25/45, Div 115; s.25-25; Medicare Levy Act 1986.", st["note"]))

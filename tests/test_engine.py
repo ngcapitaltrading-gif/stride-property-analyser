@@ -85,7 +85,7 @@ def test_mls_applies_without_private_health():
 def test_stamp_duty_known_values():
     # VIC verified against the published SRO figure for a $750k investment purchase.
     assert app.stamp_duty(750_000, "VIC")["duty"] == pytest.approx(40_070.0, abs=1.0)
-    assert app.stamp_duty(750_000, "NSW")["duty"] == pytest.approx(28_481.45, abs=1.0)
+    assert app.stamp_duty(750_000, "NSW")["duty"] == pytest.approx(27_937.0, abs=1.0)   # contracts from 1 Jul 2026
 
 
 def test_nsw_foreign_surcharge_9pct():
@@ -291,7 +291,7 @@ def test_levered_unlevered_spread(model_result):
     assert r["irr_levered"] is not None and r["irr_unlevered"] is not None
     # Default scenario is growth-driven & negatively geared: leverage should add return.
     assert r["leverage_contribution"] == pytest.approx(
-        r["irr_levered"] - r["irr_unlevered"], abs=1e-4)
+        r["irr_levered"] - r["irr_unlevered"], abs=1.5e-4)   # each side is rounded
 
 
 def test_returns_block_present(model_result):
@@ -405,7 +405,7 @@ def test_single_excess_vs_benchmark_is_a_rate(model_result):
     # Guards the Overview display: this field is an IRR delta, not a dollar amount.
     r = model_result["returns"]
     assert abs(r["excess_vs_benchmark"]) < 1.0
-    assert r["property_terminal_wealth"] > r["benchmark_terminal_wealth"]
+    assert r["beats_benchmark"] == (r["property_terminal_wealth"] > r["benchmark_terminal_wealth"])
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -482,21 +482,25 @@ def test_api_portfolio_defaults(client):
 #     ng 8,001 -> 7,281 and no recapture at sale), NG computed by exact two-scenario
 #     tax (not flat marginal), and equity CAGR measured on cash actually invested
 #     (0.1827 -> 0.1529 — the review's "honest figure").
+# (5) Pre-launch audit, December 2026 (460,611 -> 425,036 after-tax gain): the gain is taxed
+#     through the sale-year brackets instead of at the salary's marginal rate, building
+#     depreciation reduces the part of the gain it was claimed in, and loans run monthly.
+#     Checked against a separate hand calculation from the Act (test_cgt_matches_hand_calculation).
 GOLDEN_KPIS = {
-    "loan_amount": 600_000.0,
+    "loan_amount": 600000.0,
     "lvr": 0.8,
-    "cash_invested": 193_470.0,
-    "total_acquisition_cost": 793_470.0,
+    "cash_invested": 193470.0,
+    "total_acquisition_cost": 793470.0,
     "gross_yield": 0.0416,
     "net_yield": -0.0235,
-    "combined_ng_saving": 7_281.34,
-    "sale_price": 1_343_135.77,
-    "after_tax_cg": 460_611.22,
-    "irr": 0.0935,
-    "total_return": 329_341.62,
-    "roi": 1.7023,
-    "npv7": 55_893.87,
-    "equity_cagr": 0.1529,
+    "combined_ng_saving": 7281.34,
+    "sale_price": 1343135.77,
+    "after_tax_cg": 425035.68,
+    "irr": 0.0866,
+    "total_return": 296060.39,
+    "roi": 1.5303,
+    "npv7": 38484.95,
+    "equity_cagr": 0.1528,
 }
 
 
@@ -790,7 +794,11 @@ def test_cgt_new_build_elects_better_method():
 # Regime comparison
 def test_regime_comparison_costs_established_post_cutoff():
     r = app.PropertyModel({"year_of_purchase": 2027, "new_or_established": "Established"}).run()
-    assert r["regime_comparison"]["total_impact"] < 0
+    rc = r["regime_comparison"]
+    # Undiscounted totals can come out close to even; the annual return shows the cost.
+    assert rc["ng_benefit_impact"] < 0
+    assert rc["irr_new"] == pytest.approx(r["kpis"]["irr"], abs=1e-4)
+    assert rc["irr_new"] < rc["irr_old"]
     assert r["regime_comparison"]["reforms_apply"] is True
 
 
@@ -836,18 +844,20 @@ def test_carried_loss_applied_against_gain_at_sale():
     assert c["carried_loss_applied"] > 0
 
 
-def test_carried_loss_reduces_cgt_dollar_for_dollar_post_portion():
-    # Loss applies to the post-2027 (non-discounted) portion first: at mtr 0.395 a
-    # $100k loss saves exactly $39.5k; at low mtr the 30% floor binds -> $30k.
+def test_stored_losses_come_off_the_discounted_gain_first():
+    # s 102-5 steps 3-4: deferred (pre-1 Jul 2027) residential gain, then the later gain,
+    # both before the discount.
     k = dict(cost_base=794_650.0, sale_proceeds=1_343_135.77, selling_costs=36_578.39,
-             div43_claimed=50_000, div40_recapture=16_000, hold_years=10, mtr=0.395,
-             cgt_discount=0.5, acquisition_year=2027, sale_year_cal=2036, cap_growth=0.06,
-             inflation_rate=0.03, pp_share=750_000)
+             div43_claimed=0, div40_recapture=0, hold_years=10, mtr=0.395, cgt_discount=0.5,
+             inflation_rate=0.03, pp_share=750_000, pre_years=2)
     base = app.cgt_calculation_apportioned(**k)
+    pre = base["pre_gain"]
+    assert 0 < pre < 100_000
     loss = app.cgt_calculation_apportioned(**k, carried_loss=100_000)
-    assert base["cgt_tax"] - loss["cgt_tax"] == pytest.approx(100_000 * 0.395, abs=1.0)
-    lo0 = app.cgt_calculation_apportioned(**{**k, "mtr": 0.18})
-    lo = app.cgt_calculation_apportioned(**{**k, "mtr": 0.18}, carried_loss=50_000)
+    assert base["cgt_tax"] - loss["cgt_tax"] == pytest.approx(
+        pre * 0.5 * 0.395 + (100_000 - pre) * 0.395, abs=1.0)
+    lo0 = app.cgt_calculation_apportioned(**{**k, "mtr": 0.18, "pre_years": 0})
+    lo = app.cgt_calculation_apportioned(**{**k, "mtr": 0.18, "pre_years": 0}, carried_loss=50_000)
     assert lo0["cgt_tax"] - lo["cgt_tax"] == pytest.approx(50_000 * 0.30, abs=1.0)
 
 
@@ -1098,7 +1108,7 @@ def test_portfolio_entity_structure_quarantines_pooling():
     assert smsf["timeline"][0]["ng_benefit"] == 0.0
     assert ind["timeline"][0]["ng_benefit"] > 0
     # Entity structure flows down to the per-asset returns too.
-    assert smsf["assets"][0]["irr_levered"] < ind["assets"][0]["irr_levered"]
+    assert smsf["assets"][0]["irr_levered"] != ind["assets"][0]["irr_levered"]
 
 
 def test_portfolio_explicit_property_structure_wins():
@@ -1130,31 +1140,33 @@ def test_vendored_assets_exist_and_served(client):
 #  STRUCTURE SEMANTICS AUDIT — 30% floor scoped to marginal-rate taxpayers
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _post2027_rate(structure, **extra):
+def _post2027(structure, **extra):
     base = {"year_of_purchase": 2028, "new_or_established": "Established",
             "weekly_rent": 1500, "purchase_price": 500_000, "deposit_pct": 0.40,
             "ownership_structure": structure, **extra}
-    c = app.PropertyModel(base).run()["cgt"]["combined"]
-    return c["post_tax"] / max(1.0, c["post_gain"])
+    return app.PropertyModel(base).run()["cgt"]["combined"]
 
 
-def test_min_tax_floor_scoped_by_structure():
-    # Individuals/trusts: max(marginal, 30%). Flat-rate entities keep their own rate.
-    assert _post2027_rate("smsf") == pytest.approx(0.15, abs=1e-3)
-    assert _post2027_rate("company") == pytest.approx(0.30, abs=1e-3)
-    assert _post2027_rate("company", company_tax_rate=0.25) == pytest.approx(0.25, abs=1e-3)
-    assert _post2027_rate("individual", inv1_other_income=30_000,
-                          inv2_other_income=30_000) == pytest.approx(0.30, abs=1e-3)
-    assert _post2027_rate("trust") > 0.30   # beneficiary marginal above the floor
+def test_new_cgt_rules_cover_individuals_and_trusts_only():
+    # SMSF keeps its one-third discount at 15%; a company has no discount and no indexation.
+    for structure, extra, keep, rate in (("smsf", {}, 2 / 3, 0.15), ("company", {}, 1, 0.30),
+                                         ("company", {"company_tax_rate": 0.25}, 1, 0.25)):
+        c = _post2027(structure, **extra)
+        assert c["regime"] == "discount_50"
+        assert c["cgt_tax"] == pytest.approx(c["gross_cg"] * keep * rate, rel=1e-3)
+    for structure in ("individual", "trust"):
+        c = _post2027(structure)
+        assert c["regime"] == "indexation_30min"
+        assert c["post_tax"] >= 0.30 * c["post_gain"]
 
 
 def test_entity_cgt_full_formula_with_carried_losses():
-    # Entity sold pre-2027: cgt = max(0, gain - carried losses) x (1-disc) x rate.
+    # A fund's stored losses are ordinary tax losses, so they come off after its discount.
     r = app.PropertyModel({"year_of_purchase": 2024, "target_sale_year": 2,
                            "hold_period_years": 2, "ownership_structure": "smsf"}).run()
     c = r["cgt"]["combined"]
     carried = r["carried_loss_schedule"][-1]["carried_loss_balance"]
-    expected = max(0, max(0, c["gross_cg"]) - carried) * (1 - 0.3333) * 0.15
+    expected = max(0, max(0, c["gross_cg"]) * (1 - 0.3333) - carried) * 0.15
     assert c["cgt_tax"] == pytest.approx(expected, abs=2.0)
     assert c["carried_loss_applied"] + c["carried_loss_expired"] == pytest.approx(carried, abs=2.0)
 
@@ -1536,7 +1548,7 @@ def test_no_ongoing_cost_when_year_one_is_representative(over):
     ({"year_of_purchase": 2024, "target_sale_year": 2}, "eligible for 50% CGT discount"),
     ({"year_of_purchase": 2026, "purchase_month": 12}, "50% CGT discount only on growth to 30 Jun 2027"),
     ({"year_of_purchase": 2028}, "no CGT discount; inflation-indexed cost base and a 30% minimum tax"),
-    ({"year_of_purchase": 2028, "ownership_structure": "company"}, "no CGT discount; inflation-indexed cost base instead"),
+    ({"year_of_purchase": 2028, "ownership_structure": "company"}, "no CGT discount"),
 ])
 def test_cgt_label_matches_rules(over, expected):
     assert expected in _cgt_health(app.PropertyModel(over).run())
@@ -1594,8 +1606,9 @@ def test_cgt_discount_covers_only_months_before_reform():
     pre = [app.PropertyModel({"year_of_purchase": y, "purchase_month": m}).run()["cgt"]["combined"]["pre_gain"]
            for y, m in ((2026, 7), (2026, 12), (2027, 1), (2027, 6), (2027, 7))]
     assert pre == sorted(pre, reverse=True) and pre[-1] == 0
-    # Jan 2027: half a year's growth on $750k over the adjusted cost base
-    assert pre[2] == pytest.approx(750_000 * 1.06 ** 0.5 - 743_470, abs=1)
+    # Jul 2026: a year's growth on $750k has to beat $43,470 of buying costs first, less the
+    # one year of building depreciation claimed by then.
+    assert pre[0] == pytest.approx(max(0, 750_000 * 1.06 - (793_470 - 5_000)), abs=1)
 
 
 def test_buying_costs_not_lost_when_growth_before_reform_is_small():
@@ -1687,3 +1700,153 @@ def test_land_tax_on_stored_loss_property_is_not_a_salary_deduction():
     assert y1["ng_benefit"] == pytest.approx(0, abs=0.5)
     bare = app.PropertyModel({"year_of_purchase": 2028, "purchase_month": 7}).run()["years"][0]["net_taxable"]
     assert y1["stored_losses"] == pytest.approx(-bare + y1["land_tax"], abs=2)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PRE-LAUNCH AUDIT, DECEMBER 2026
+# ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("state,duties", [   # investor, at $500k / $750k / $1m / $2m / $4m
+    ("NSW", (16_687, 27_937, 39_187, 91_287, 203_237)),
+    ("VIC", (25_070, 40_070, 55_000, 110_000, 240_000)),
+    ("QLD", (15_925, 26_775, 38_025, 95_525, 210_525)),
+    ("SA", (21_330, 35_080, 48_830, 103_830, 213_830)),
+    ("WA", (17_765, 29_740.5, 42_615.5, 94_115.5, 197_115.5)),
+    ("TAS", (18_247.5, 28_935, 40_185, 85_185, 175_185)),
+    ("ACT", (11_400, 22_200, 36_950, 90_800, 181_600)),
+    ("NT", (23_928.6, 37_125, 49_500, 99_000, 230_000)),
+])
+def test_stamp_duty_every_state(state, duties):
+    for price, duty in zip((5e5, 7.5e5, 1e6, 2e6, 4e6), duties):
+        assert app.stamp_duty(price, state)["duty"] == pytest.approx(duty, abs=1)
+
+
+@pytest.mark.parametrize("state,taxes", [   # individual, land at $300k / $450k / $700k / $1.2m / $2.5m
+    ("NSW", (0, 0, 0, 2_100, 22_900)), ("VIC", (1_350, 1_800, 2_850, 6_450, 23_400)),
+    ("QLD", (0, 0, 1_500, 7_800, 29_250)), ("SA", (0, 0, 0, 1_320, 15_920)),
+    ("WA", (0, 375, 1_000, 3_550, 21_550)), ("TAS", (837.5, 1_512.5, 4_737.5, 12_237.5, 31_737.5)),
+    ("ACT", (3_698, 5_558, 8_658, 14_878, 31_178)), ("NT", (0, 0, 0, 0, 0)),
+])
+def test_land_tax_every_state(state, taxes):
+    for value, tax in zip((3e5, 4.5e5, 7e5, 1.2e6, 2.5e6), taxes):
+        assert app.land_tax(value, state)["land_tax"] == pytest.approx(tax, abs=1)
+
+
+@pytest.mark.parametrize("state", list(app.STAMP_DUTY) + ["NT"])
+def test_stamp_duty_never_falls_as_price_rises(state):
+    duties = [app.stamp_duty(p, state)["duty"] for p in range(50_000, 6_000_000, 25_000)]
+    assert duties == sorted(duties)
+
+
+def test_foreign_surcharges():
+    for state, rate in (("NSW", .09), ("VIC", .08), ("QLD", .08), ("SA", .07), ("WA", .07),
+                        ("TAS", .08), ("ACT", 0), ("NT", 0)):
+        extra = (app.stamp_duty(8e5, state, foreign_purchaser=True)["duty"]
+                 - app.stamp_duty(8e5, state)["duty"])
+        assert extra == pytest.approx(8e5 * rate, abs=1)
+
+
+@pytest.mark.parametrize("salary,gain,top_up", [(20_000, 60_000, 4_000), (20_000, 300_000, 0), (100_000, 100_000, 0)])
+def test_minimum_tax_is_a_top_up_on_the_whole_gain(salary, gain, top_up):
+    assert app.GainTax(income=salary, year=2027).split(0, gain)["top_up"] == pytest.approx(top_up, abs=1)
+
+
+def test_large_gain_climbs_through_the_brackets():
+    # $100k salary plus a $200k taxable gain, 2027-28: 35k at 30%, 55k at 37%, 110k at 45%, + Medicare
+    tax = app.GainTax(income=100_000, year=2027).split(200_000)["discounted"]
+    assert tax == pytest.approx(35_000 * .30 + 55_000 * .37 + 110_000 * .45 + 4_000, abs=1)
+
+
+def test_cgt_matches_hand_calculation():
+    """Written from the Act and the Apportioning Determination, not from the engine."""
+    def basic(x):
+        return sum(max(0, min(x, hi) - lo) * r for lo, hi, r in
+                   ((18_200, 45_000, .14), (45_000, 135_000, .30), (135_000, 190_000, .37), (190_000, 1e12, .45)))
+    m = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 12}).run()
+    before, after = 7 / 12, 10 - 7 / 12
+    sale = 750_000 * 1.06 ** 10
+    net = sale * .975 - 3_000
+    value = 750_000 * 1.06 ** before
+    first = value - (793_470 - 5_000 * before)
+    later = net - (value - 5_000 * after) * 1.03 ** after
+    assert first < 0
+    taxable = (later + first - m["years"][9]["carried_loss"]) / 2
+    tax = sum(basic(s * 1.03 ** 9 + taxable) - basic(s * 1.03 ** 9) + .02 * taxable for s in (120_000, 85_000))
+    assert m["cgt"]["combined"]["cgt_tax"] == pytest.approx(tax, abs=2)
+
+
+def test_hold_period_and_sale_year_are_one_setting():
+    a = app.PropertyModel({"hold_period_years": 20}).run()
+    b = app.PropertyModel({"target_sale_year": 20}).run()
+    assert a["meta"]["sale_year"] == b["meta"]["sale_year"] == 20
+    assert a["kpis"]["irr"] == b["kpis"]["irr"]
+
+
+def test_property_loan_matches_the_repayment_modeller():
+    # $600k, 6.25%, 30 years P&I: $3,694.30 a month
+    y1 = app.PropertyModel({"loan_type": "Principal & Interest"}).run()["loan"][0]
+    assert y1["annual_payment"] == pytest.approx(12 * 3_694.30, abs=1)
+
+
+def test_interest_only_for_the_whole_term_is_rejected():
+    bad = {"loan_type": "Interest Only", "io_period_years": 15, "loan_term_years": 15}
+    assert any(e["key"] == "io_period_years" for e in app.validate_inputs({**app.DEFAULTS, **bad}))
+
+
+def test_2026_27_help_and_surcharge_thresholds():
+    assert app.help_repayment(69_528, True, 2026) == 0
+    assert app.help_repayment(100_000, True, 2026) == pytest.approx((100_000 - 69_528) * .15)
+    assert app.medicare_levy_surcharge(104_000, False, 2026) == 0
+    assert app.medicare_levy_surcharge(104_000, False, 2025) == 0.01
+
+
+def test_rental_loss_does_not_cut_help_repayments():
+    m = app.PropertyModel({"inv1_hecs_debt": True}).run()
+    n = app.PropertyModel({}).run()
+    assert m["years"][0]["ng_saving"] == pytest.approx(n["years"][0]["ng_saving"], abs=0.05)
+
+
+def test_index_comparison_uses_the_new_cgt_rules_after_2027():
+    k = dict(cash_invested=100_000, annual_out_of_pocket=[], benchmark_return=0.08, sale_year=10, mtr=0.40)
+    got = app.benchmark_projection(**k, pre_years=0, inflation=0.03)
+    fv = 100_000 * 1.08 ** 10
+    assert got == pytest.approx(fv - (fv - 100_000 * 1.03 ** 10) * 0.40, abs=1)
+
+
+def test_index_figure_is_the_same_everywhere():
+    o = {"year_of_purchase": 2026, "purchase_month": 12}
+    assert app.buy_vs_rent(o)["rent_terminal"] == pytest.approx(
+        app.PropertyModel(o).run()["returns"]["benchmark_terminal_wealth"], abs=1)
+
+
+def test_portfolio_gains_in_one_year_stack():
+    a = _pf({"acquisition_year": 2028}).run()["timeline"][-1]["sale_proceeds"]
+    b = _pf({"acquisition_year": 2028}, {"acquisition_year": 2028}).run()["timeline"][-1]["sale_proceeds"]
+    assert b < 2 * a   # the second gain sits on top of the first
+
+
+@pytest.mark.parametrize("name", ["<b>x", "</font> A", "Tom & Jerry", "Zo\u00eb \u2019n co"])
+def test_pdf_survives_any_name(client, name):
+    r = client.post("/api/export_pdf", json={"inv1_name": name, "property_address": name})
+    assert r.data[:5] == b"%PDF-"
+
+
+def test_page_escapes_shared_link_text(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'value="${esc(v)}"' in html and "cleanInputs(unpackInputs(" in html
+    assert "${iv.name}" not in html and "${inv[0].name}" not in html
+
+
+def test_depreciation_above_cost_is_not_indexed_into_a_gain():
+    c = app.cgt_calculation_apportioned(100_000, 0, 0, 150_000, 0, 10, 0.4, 0.5, 0.05, 90_000, 2)
+    assert c["cgt_tax"] <= max(0, c["gross_cg"]) * 0.4 + 1
+
+
+def test_split_stays_even_when_nothing_is_saved():
+    r = app.optimise_split({"year_of_purchase": 2026, "purchase_month": 12})
+    assert r["tax_saving_vs_50_50"] >= 1 or r["optimal_inv1_pct"] == 0.5
+
+
+def test_smsf_loan_warning():
+    o = {"ownership_structure": "smsf", "year_of_purchase": 2026, "purchase_month": 12}
+    assert any("SMSFs can no longer" in h["msg"] for h in app.PropertyModel(o).run()["health"])

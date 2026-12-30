@@ -358,7 +358,7 @@
         <div class="card" style="border-color:var(--border)">
           <div class="ctitle mb-2">Total Wealth — Scenario Comparison</div><div class="chart-h tall"><canvas id="ch-scen"></canvas></div></div>
         <div class="card" style="border-color:var(--border)">
-          <div class="flex justify-between items-center mb-2"><div class="font-bold">Monte Carlo — 10yr After-Tax Gain (1,000 sims)</div>
+          <div class="flex justify-between items-center mb-2"><div class="font-bold">Monte Carlo — After-Tax Gain at Sale, Year <span id="mc-yr">10</span> (1,000 sims)</div>
           <button id="runMC" class="px-3 py-1 text-xs rounded text-white" style="background:var(--teal)">Run Simulation</button></div>
           <div class="chart-h"><canvas id="ch-mc"></canvas></div><div id="mc-stats" class="grid grid-cols-3 gap-4 mt-3 text-sm"></div></div>
       </section>
@@ -444,7 +444,7 @@
         <div class="card text-xs text-gray-500 leading-relaxed" style="border-color:var(--border)">
           <div class="font-bold text-sm mb-1" style="color:var(--navy)">Legislative References &amp; Disclaimer</div>
           Negative Gearing s.8-1 ITAA 1997 (TR 93/32) · Div 43 Capital Works (2.5%) · Div 40 Plant &amp; Equipment (s.40-27 post-May-2017) · CGT Discount Div 115 (gains to 30 Jun 2027) · Cost Base s.110-25/45 · Depreciation Recapture s.40-285/295 · PAYG Variation s.15-15 · Medicare Levy Act 1986 · Part IVA s.177 ITAA 1936.<br><br>
-          This model is for educational and illustrative purposes only. It does not constitute financial, taxation, investment or legal advice. Tax outcomes depend on individual circumstances. Results are estimates only. Always consult a registered tax agent (RTA), solicitor and licensed financial adviser (AFSL holder) before making investment decisions. Tax settings current as legislated at July 2026, including the 2026-27 Federal Budget property measures (some pending final legislation).
+          This model is for educational and illustrative purposes only. It does not constitute financial, taxation, investment or legal advice. Tax outcomes depend on individual circumstances. Results are estimates only. Always consult a registered tax agent (RTA), solicitor and licensed financial adviser (AFSL holder) before making investment decisions. Tax settings current as legislated at December 2026, including the 2026-27 Federal Budget property measures (Act No. 49 of 2026).
         </div>
       </section>
     </div>
@@ -491,6 +491,30 @@ const fmtK=v=>{const a=Math.abs(v),s=v<0?'-':'';if(a>=1e6)return s+'$'+(a/1e6).t
 const fmtPct=(v,d=1)=>(v*100).toFixed(d)+'%';
 const fmtRate=v=>(v*100).toFixed(2)+'%';
 const clsNum=v=>v<0?'neg':'pos';
+const esc=v=>(''+(v??'')).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// Inputs from a shared link or saved scenario: known fields only, each of the expected type.
+let DEFAULT_INPUTS={};
+function cleanInputs(src){
+  const out={};
+  for(const [k,d] of Object.entries(DEFAULT_INPUTS)){
+    if(!src||!(k in src)||src[k]==null)continue;
+    const v=src[k];
+    if(typeof d==='number'){if(v!==''&&isFinite(+v))out[k]=+v;}
+    else if(typeof d==='boolean')out[k]=v===true||v==='true';
+    else out[k]=(''+v).slice(0,120);
+  }
+  // Links saved before the two fields were joined carry the year actually used in target_sale_year.
+  if('target_sale_year' in out)out.hold_period_years=out.target_sale_year;
+  else if('hold_period_years' in out)out.target_sale_year=out.hold_period_years;
+  return out;
+}
+// Share links: UTF-8 safe, so names and addresses can contain any character.
+const packInputs=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))));
+function unpackInputs(h){
+  const bin=atob(h);
+  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(bin,c=>c.charCodeAt(0))));}
+  catch(e){return JSON.parse(bin);}   // links made before UTF-8 encoding
+}
 
 // ═══════════════════════ SIDEBAR DEFINITION ═══════════════════════
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -553,7 +577,7 @@ const SECTIONS=[
    ['capital_growth_rate','Capital Growth','pct'],['inflation_rate','Inflation','pct'],
    ['income_growth_rate','Salary Growth','pct'],
    ['selling_agent_fee_pct','Agent Fee %','pct'],['other_selling_costs','Other Sale Costs','cur'],
-   ['target_sale_year','Target Sale Year','range'],['discount_rate_npv','NPV Discount Rate','pct']]},
+   ['target_sale_year','Sale Year (= hold period)','range'],['discount_rate_npv','NPV Discount Rate','pct']]},
  {t:'🎯 Valuation & Returns',c:'#262626',f:[
    ['terminal_valuation_method','Terminal Value Method','sel',[['growth','Growth (price × (1+g)^n)'],['exit_yield','Exit Yield (cap rate)'],['blend','Blend']]],
    ['exit_yield','Exit Yield / Cap Rate','pct'],['exit_yield_premium','Yield Shift (compress/expand)','pct'],
@@ -631,7 +655,7 @@ function field([key,label,type,opts,hint]){
   } else if(type==='int'){
     inner=`${lab}<input id="${fid}" type="number" data-k="${key}" step="1" value="${v}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm tnum" style="border-color:var(--border)">`;
   } else {
-    inner=`${lab}<input id="${fid}" type="text" data-k="${key}" value="${v??''}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">`;
+    inner=`${lab}<input id="${fid}" type="text" data-k="${key}" value="${esc(v)}" class="w-full mt-0.5 border rounded px-2 py-1 text-sm" style="border-color:var(--border)">`;
   }
   if(hint)inner+=`<div class="fld-hint" id="hint-${key}">${hint}</div>`;
   wrap.innerHTML=inner;
@@ -660,6 +684,8 @@ function onInput(e){
     if(v===INPUTS[k])return;
   }
   INPUTS[k]=v;
+  const twin={hold_period_years:'target_sale_year',target_sale_year:'hold_period_years'}[k];
+  if(twin){INPUTS[twin]=v; const t=$('#in-'+twin); if(t)t.value=v; if($('#rg-'+twin))$('#rg-'+twin).textContent=v;}
   $('#example-banner').classList.add('hidden');
   // live preview
   if($('#rg-'+k)){const vd=(VALIDATION[k]?.type==='pct')?fmtPct(v):v; $('#rg-'+k).textContent=vd;}
@@ -1070,7 +1096,8 @@ function tabTax(){
     $('#regime-compare').innerHTML=[
       ['Lifetime NG benefit', fmt$(rc.ng_benefit_old), fmt$(rc.ng_benefit_new), sign(rc.ng_benefit_impact)],
       ['After-tax capital gain', fmt$(rc.after_tax_cg_old), fmt$(rc.after_tax_cg_new), sign(rc.cg_impact)],
-      ['Total impact of reforms', '', '', sign(rc.total_impact)],
+      ['Total impact (ignores timing)', '', '', sign(rc.total_impact)],
+      ['After-tax return a year (IRR)', fmtPct(rc.irr_old), fmtPct(rc.irr_new), `<span class="${rc.irr_new<rc.irr_old?'neg':'pos'}">${((rc.irr_new-rc.irr_old)*100).toFixed(1)} pts</span>`],
     ].map(([l,o,n,d])=>`<div class="border rounded-lg p-3" style="border-color:var(--border)">
       <div class="text-[11px] text-gray-400 font-bold mb-1">${l}</div>
       ${o?`<div class="text-xs text-gray-500">Old: <span class="tnum">${o}</span></div>`:''}
@@ -1081,7 +1108,7 @@ function tabTax(){
   $('#tax-positions').innerHTML=inv.map((iv,i)=>{
     const col=i===0?C.inv1:C.inv2;
     return `<div class="border rounded-lg p-3" style="border-color:var(--border)">
-      <div class="ctitle mb-2" style="color:${col}">${iv.name} (${fmtPct(iv.share,0)})</div>
+      <div class="ctitle mb-2" style="color:${col}">${esc(iv.name)} (${fmtPct(iv.share,0)})</div>
       ${taxRow('Salary Income',fmt$(iv.income))}${taxRow('Rental Share',fmt$(iv.rental_share_y1))}
       ${taxRow('Combined Income',fmt$(iv.combined_income))}${taxRow('Tax on Combined',fmt$(iv.tax_on_combined))}
       ${taxRow('Tax on Salary Only',fmt$(iv.tax_on_salary))}${taxRow('Marginal Rate',fmtPct(iv.marginal_rate))}
@@ -1098,17 +1125,19 @@ function tabTax(){
 
   const c=RESULT.cgt.combined;
   let steps;
+  const lossStep=c.carried_loss_applied>0?[['Stored Losses Used (not cash)',-c.carried_loss_applied,'n']]:[];
   const cw=RESULT.cgt_worksheet||{}, dPct=pctDisp(td.applied_cgt_discount||0).toFixed(0);
   if(c.regime==='indexation_30min'&&cw.elected!=='old'){
     steps=[['Sale Price',c.sale_price,'t'],['Selling Costs',-c.selling_costs,'n'],['Net Proceeds',c.net_proceeds,'s'],
       ['Less Cost Base',-c.cost_base,'n'],['Less Div43',-c.div43_claimed,'n'],['Gross Capital Gain',c.gross_cg,'s'],
+      ...lossStep,
       ...(c.pre_gain>0?[[`Tax on gain to Jun 2027 (${dPct}% disc)`,-(c.pre_tax||0),'n']]:[]),
       ['Tax on gain from Jul 2027 (indexed)',-(c.post_tax||0),'n'],
       ['Div40 Recapture Tax',-c.recapture_tax,'n'],['After-Tax Cap Gain',c.after_tax_cg,'s']];
   } else {
     steps=[['Sale Price',c.sale_price,'t'],['Selling Costs',-c.selling_costs,'n'],['Net Proceeds',c.net_proceeds,'s'],
       ['Less Cost Base',-c.cost_base,'n'],['Less Div43 (cost base)',-c.div43_claimed,'n'],['Gross Capital Gain',c.gross_cg,'s'],
-      [`Less ${dPct}% Discount`,-(c.gross_cg-c.taxable_capital_gain),'n'],['Taxable Gain',c.taxable_capital_gain,'s'],
+      ...lossStep,[`Less ${dPct}% Discount`,-Math.max(0,c.gross_cg-(c.carried_loss_applied||0)-c.taxable_capital_gain),'n'],['Taxable Gain',c.taxable_capital_gain,'s'],
       ['CGT Tax',-c.cgt_tax,'n'],['Div40 Recapture Tax',-c.recapture_tax,'n'],['After-Tax Cap Gain',c.after_tax_cg,'s']];
   }
   chart('ch-cgt',{type:'bar',data:{labels:steps.map(s=>s[0]),datasets:[{data:steps.map(s=>s[1]),
@@ -1165,13 +1194,13 @@ function tabCoown(){
     ['CGT Payable',i=>fmt$(i.cgt_payable)],['After-Tax Cap Gain',i=>fmt$(i.after_tax_cg)],
     ['Total Return',i=>fmt$(i.total_return)],['Cash Invested',i=>fmt$(i.cash_invested)],
     ['ROI',i=>fmtPct(i.roi)],['Annualised',i=>fmtPct(i.annualised)]];
-  let h=`<thead><tr><th>Metric</th><th style="color:${C.inv1}">${inv[0].name}</th><th style="color:${C.inv2}">${inv[1].name}</th><th>Combined</th></tr></thead><tbody>`;
+  let h=`<thead><tr><th>Metric</th><th style="color:${C.inv1}">${esc(inv[0].name)}</th><th style="color:${C.inv2}">${esc(inv[1].name)}</th><th>Combined</th></tr></thead><tbody>`;
   rows.forEach(([l,fn])=>{h+=`<tr><td>${l}</td><td>${fn(inv[0])}</td><td>${fn(inv[1])}</td><td class="font-semibold">${combine(l,inv,fn)}</td></tr>`;});
   $('#coown-table').innerHTML=h+'</tbody>';
 
   // PAYG — reference-style stat chips
   $('#payg').innerHTML=inv.map((iv,i)=>`<div class="chip" style="background:${i?C.inv2:C.inv1}">
-    <div class="cv tnum">${fmt$(iv.payg_fortnight)}</div><div class="cl">${iv.name.toUpperCase()} · PER FORTNIGHT</div></div>`).join('')+
+    <div class="cv tnum">${fmt$(iv.payg_fortnight)}</div><div class="cl">${esc(iv.name.toUpperCase())} · PER FORTNIGHT</div></div>`).join('')+
     `<div class="chip" style="background:${C.gold}"><div class="cv tnum" style="color:#241803">${fmt$((inv[0].payg_fortnight+inv[1].payg_fortnight)*26/12)}</div><div class="cl" style="color:#241803">HOUSEHOLD · PER MONTH</div></div>`;
 
   loadOptimiser();
@@ -1217,6 +1246,7 @@ async function tabScenarios(){
   const cols={bear:C.neg,base:C.teal,bull:C.pos,rate_spike:C.warn};
   chart('ch-scen',{type:'line',data:{labels:YRS,datasets:Object.entries(d).map(([k,s])=>(
     {label:names[k],data:s.wealth_curve,borderColor:cols[k],tension:.3,pointRadius:0,borderWidth:2}))},options:lineOpts()});
+  $('#mc-yr').textContent=RESULT.meta.sale_year;
   $('#runMC').onclick=runMonteCarlo;
 }
 function scRow(l,v){return `<div class="flex justify-between text-xs py-0.5"><span class="text-gray-500">${l}</span><span class="font-semibold tnum">${v}</span></div>`;}
@@ -1296,7 +1326,7 @@ async function tabDeep(){
         title:items=>'Year '+items[0].label,
         label:c=>c.dataset.type==='scatter'?null:'  Net cash position: '+fmt$(c.raw)}}}}});
   }
-  $('#be-note').innerHTML=RESULT.kpis.breakeven_year?`Property turns cash-flow positive in <b class="pos">Year ${RESULT.kpis.breakeven_year}</b>.`:'Does not turn cumulatively positive within 30 years (capital-growth play).';
+  $('#be-note').innerHTML=RESULT.kpis.breakeven_year?`By <b class="pos">Year ${RESULT.kpis.breakeven_year}</b> the property has paid back everything you put in to hold it.`:'Does not turn cumulatively positive within 30 years (capital-growth play).';
 }
 function drawHeat(t,d){
   if(d.error){return;}
@@ -1403,7 +1433,7 @@ async function pfVelocity(){
   const body={portfolio:{recycling_enabled:$('#pf-recycle').checked,
     velocity_starting_cash:Math.round(INPUTS.purchase_price*INPUTS.deposit_pct*1.3),
     velocity_template_price:INPUTS.purchase_price,velocity_template_rent:INPUTS.weekly_rent,
-    velocity_template_deposit_pct:INPUTS.deposit_pct,velocity_template_growth:INPUTS.capital_growth_rate,
+    velocity_template_deposit_pct:INPUTS.deposit_pct,velocity_template_state:INPUTS.state,velocity_template_rate:INPUTS.interest_rate,velocity_template_growth:INPUTS.capital_growth_rate,
     horizon_years:INPUTS.hold_period_years,inv1_other_income:INPUTS.inv1_other_income,inv2_other_income:INPUTS.inv2_other_income}};
   const d=await api('/api/velocity',body);
   $('#pf-velocity').textContent='Simulate'; if(d.error){$('#pf-velocity-out').innerHTML='<span class="neg">⚠ '+d.error+'</span>';return;}
@@ -1447,7 +1477,7 @@ async function tabRisk(){
   const td=RESULT.tax_detail||{};
   const sg=[['Structure',(td.structure||'individual').toUpperCase()],
     ['CGT Discount',(td.cgt_treatment||{}).short||'—'],
-    ['Tax Rate (CGT)',fmtPct(td.applied_tax_rate||0,1)],
+    ['Tax on Taxable Gain',fmtPct(td.applied_tax_rate||0,1)],
     ['Land Tax (Yr1)',fmt$(td.land_tax_y1||0)],
     ['Loan Setup Costs Ded. (Yr 1 of 5)',fmt$(td.borrowing_cost_y1||0),
      `LMI ${fmt$((RESULT.acquisition||{}).lmi||0)} + establishment ${fmt$(INPUTS.loan_establishment||0)} + other ${fmt$(INPUTS.other_borrowing_costs||0)}, spread over 5 years (s25-25)`]];
@@ -1535,7 +1565,7 @@ document.addEventListener('input',e=>{if(e.target.id==='sell-slider')renderSellS
 $('#resetBtn').onclick=async()=>{
   if(!confirm('Reset every input to the defaults? Your current scenario will be lost unless saved.'))return;
   const r=await fetch('/api/defaults');const d=await r.json();INPUTS={...d.defaults};buildSidebar();calculate();};
-$('#shareBtn').onclick=()=>{const enc=btoa(JSON.stringify(INPUTS));const url=location.origin+location.pathname+'#'+enc;
+$('#shareBtn').onclick=()=>{const enc=packInputs(INPUTS);const url=location.origin+location.pathname+'#'+enc;
   navigator.clipboard.writeText(url);$('#shareBtn').textContent='✓ Copied';setTimeout(()=>$('#shareBtn').textContent='🔗 Share',1500);
   if(!localStorage.getItem('aupa_share_note')){localStorage.setItem('aupa_share_note','1');
     alert('Link copied. Heads up: the link itself encodes your inputs (incomes, address, prices) — anyone holding it can read them. It never touches the server, but only share it with people you trust.');}};
@@ -1550,7 +1580,7 @@ async function refreshScenarios(sel){
   const list=await scenList();
   const cur=sel||$('#scenSel').value;
   $('#scenSel').innerHTML='<option value="">— Load scenario —</option>'+
-    list.map(s=>`<option value="${s.name}" ${s.name===cur?'selected':''}>${s.name}${s.saved_at?' ('+s.saved_at+')':''}</option>`).join('');
+    list.map(s=>`<option value="${esc(s.name)}" ${s.name===cur?'selected':''}>${esc(s.name)}${s.saved_at?' ('+s.saved_at+')':''}</option>`).join('');
 }
 $('#scenSave').onclick=async()=>{
   const name=prompt('Scenario name:',$('#scenSel').value||'My scenario'); if(!name)return;
@@ -1573,7 +1603,7 @@ $('#scenSel').onchange=async()=>{
   if(PUBLIC_MODE){const s=lsScen(); d=s[name]?{inputs:(({_saved,...rest})=>rest)(s[name])}:{error:'Scenario not found in this browser'};}
   else d=await (await fetch('/api/scenarios/'+encodeURIComponent(name))).json();
   if(d.error){alert(d.error);return;}
-  INPUTS={...INPUTS,...d.inputs}; $('#example-banner').classList.add('hidden'); buildSidebar(); calculate();
+  INPUTS={...INPUTS,...cleanInputs(d.inputs)}; $('#example-banner').classList.add('hidden'); buildSidebar(); calculate();
 };
 $('#scenDel').onclick=async()=>{
   const name=$('#scenSel').value; if(!name)return;
@@ -1628,11 +1658,11 @@ function showDisclaimer(){
 }
 (async function init(){
   const d=await fetchDefaultsWithWakeup();
-  INPUTS={...d.defaults};VALIDATION=d.validation;PUBLIC_MODE=!!d.public_mode;
+  DEFAULT_INPUTS=d.defaults;INPUTS={...d.defaults};VALIDATION=d.validation;PUBLIC_MODE=!!d.public_mode;
   showDisclaimer();
   // load from share hash
   const fromShare=location.hash.length>1;
-  if(fromShare){try{INPUTS={...INPUTS,...JSON.parse(atob(location.hash.slice(1)))};}catch(e){}}
+  if(fromShare){try{INPUTS={...INPUTS,...cleanInputs(unpackInputs(location.hash.slice(1)))};}catch(e){}}
   buildSidebar();
   applyMode();
   // First visit shows the built-in demo property — label it so nobody mistakes

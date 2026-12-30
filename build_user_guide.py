@@ -197,7 +197,8 @@ story += [
         ["Year / Month of Purchase", "Today", "Sets the calendar timeline: which tax brackets apply each year "
          "and whether you're before or after the 7:30pm 12 May 2026 grandfathering cutoff."],
         ["Hold Period", "10 yrs", "Default analysis horizon (the sale-year slider can override)."],
-        ["First Home Buyer / Foreign", "Off", "Stamp-duty concession / foreign purchaser surcharge."],
+        ["First Home Buyer / Foreign", "Off", "First home duty concession (only if you live there first, so not "
+         "for a property rented out from settlement) / foreign purchaser surcharge."],
     ]),
 
     h2("2.2 Finance"),
@@ -282,8 +283,8 @@ story += [
          "on final-year net operating income), or a blend. The implied exit cap rate is always reported as a "
          "sanity check on the growth assumption."],
         ["Benchmark (ETF/Super)", "7.5%", "The opportunity-cost alternative. Compared AFTER TAX: the "
-         "distribution part (Benchmark Dist. Yield, 2%) is taxed annually at your marginal rate; growth pays "
-         "discounted CGT at exit."],
+         "distribution part (Benchmark Dist. Yield, 2%) is taxed annually at your marginal rate; growth is "
+         "taxed on sale under the same CGT rules as the property."],
         ["Market Value at Purchase", "$0", "If you bought below market, enter true value — day-one equity and "
          "the manufactured-value premium are reported."],
     ]),
@@ -432,31 +433,34 @@ story += [
       "automatically from your purchase date and New/Established status:"),
     tbl(["Your situation", "Negative gearing", "CGT at sale"], [
         ["Bought before 12 May 2026", "Grandfathered — losses offset salaries indefinitely",
-         "Gain to 1 Jul 2027 keeps the 50% discount; gain after is taxed on an inflation-indexed cost "
-         "base at max(marginal, 30%)"],
+         "Gain to 1 Jul 2027 keeps the 50% discount; gain after is measured from an inflation-indexed cost "
+         "base, with a minimum tax of 30%"],
         ["New build (any date)", "Full negative gearing retained",
          "May ELECT the better of the old 50% discount or the new indexation method — the model picks "
          "the cheaper automatically"],
         ["Established, bought after 12 May 2026", "From FY2027-28 losses are QUARANTINED — deductible "
          "only against rental income or property capital gains; excess carries forward",
-         "New method on post-2027 gains; carried losses are applied against the gain at sale (to the "
-         "non-discounted portion first)"],
+         "New method on post-2027 gains; stored losses come off the gain at sale (the part to 1 Jul 2027 "
+         "first, then the rest, both before any discount)"],
     ], [4.2 * cm, 6 * cm, 6.8 * cm]),
     note("The Old-vs-New card on the Tax tab quantifies exactly what the reforms cost (or don't) for "
          "your specific deal."),
 
     h2("5.3 Other tax treatments"),
     *bullets([
-        "<b>Stamp duty</b> — progressive schedules for all 8 states/territories, first-home-buyer "
+        "<b>Stamp duty</b> — investor scales for all 8 states/territories as at December 2026, first-home-buyer "
         "concession and foreign purchaser surcharge (simplified to the main residential schedules).",
-        "<b>Land tax</b> — progressive schedules per state incl. trust/company surcharge ladders and "
+        "<b>Land tax</b> — 2026-27 scales per state incl. trust/company scales and "
         "absentee surcharges; portfolios aggregate each owner's holdings per state before assessing, "
         "as the law does.",
         "<b>Depreciation</b> — Div 43 capital works (2.5%, 40 yrs, reduces CGT cost base) and Div 40 "
         "plant (prime cost / diminishing value, second-hand restrictions, new-plant carve-out).",
         "<b>Borrowing costs</b> — LMI + establishment deducted straight-line over 5 years (s25-25).",
-        "<b>Ownership structures</b> — individual, SMSF (15%, 33⅓% discount), trust and company "
-        "(30%/25%, no discount) with entity loss quarantining and carry-forward.",
+        "<b>Ownership structures</b> — individual, SMSF (15%, 33⅓% discount kept after 2027), trust and company "
+        "(30%/25%, no discount or indexation), with losses kept in the entity and carried forward. SMSFs "
+        "cannot take out new loans for residential property from 10 August 2026.",
+        "<b>Tax on the gain</b> — the gain is added to your other income in the sale year, so a large gain "
+        "moves up through the brackets.",
         "<b>CGT mechanics</b> — Div 43 cost-base reduction, Div 40 balancing charge at marginal rate, "
         "renovation capex added to cost base, carried losses offset at sale.",
     ]),
@@ -534,15 +538,17 @@ story += [
 story += [
     h1("8. Assumptions &amp; Limitations (read this)"),
     *bullets([
-        "<b>Annual granularity.</b> Cashflows are yearly (the loan can amortise monthly internally). "
-        "Purchase timing within a year is only used for the 12-May-2026 cutoff.",
+        "<b>Annual granularity.</b> Cashflows are yearly; the loan itself runs monthly. "
+        "The purchase month sets the 12 May 2026 cutoff and the months owned before 1 July 2027.",
         "<b>Projections, not predictions.</b> Growth, rents, rates and inflation are your assumptions "
         "compounded — use Scenarios, Monte Carlo and the stress tests, not a single run.",
         "<b>CGT apportionment</b> uses the growth-implied value at 1 July 2027 and your inflation input "
         "as the CPI proxy for indexation. Actual assessments will use real valuations and CPI.",
         "<b>Simplified schedules.</b> Stamp duty and land tax use the main residential schedules; "
         "concessions, aggregation nuances and joint-assessment credits vary by state.",
-        "<b>Benchmark tax</b> assumes a simple distribution/growth split with the 50% discount at exit "
+        "<b>Not modelled.</b> The 30% minimum tax on discretionary trusts from 1 July 2028, the Perth "
+        "Metropolitan Region Improvement Tax, and off-the-plan duty concessions (VIC, WA).",
+        "<b>Benchmark tax</b> assumes a simple distribution/growth split under the same CGT rules "
         "and ignores franking credits.",
         "<b>The tax law itself may change.</b> This build reflects law as legislated at the version "
         "date, including the 2026-27 Budget property measures with grandfathering.",
