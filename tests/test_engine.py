@@ -743,7 +743,7 @@ def test_ng_grandfathered_property_flows_losses():
 
 
 def test_ng_established_post_cutoff_quarantined_from_fy2028():
-    r = app.PropertyModel({"year_of_purchase": 2027, "new_or_established": "Established"}).run()
+    r = app.PropertyModel({"year_of_purchase": 2027, "purchase_month": 7, "new_or_established": "Established"}).run()
     assert r["years"][0]["ng_quarantined"] is True
     assert r["years"][0]["ng_saving"] == 0.0
     assert r["years"][0]["carried_loss"] > 0
@@ -1199,7 +1199,7 @@ def test_trust_distributes_only_positive_income_to_personal():
 
 
 def test_quarantined_individual_shows_no_personal_benefit():
-    r = app.PropertyModel({"year_of_purchase": 2027, "new_or_established": "Established"}).run()
+    r = app.PropertyModel({"year_of_purchase": 2027, "purchase_month": 7, "new_or_established": "Established"}).run()
     assert r["tax_schedule"]["inv1"][0]["gearing_benefit"] == 0.0
 
 
@@ -1363,9 +1363,9 @@ def _report_text(overrides):
     ({"year_of_purchase": 2025}, "year 1, both investors"),
     # established, bought after the cutoff but before 1 Jul 2027 -> yr 1 only
     ({"year_of_purchase": 2026, "purchase_month": 7,
-      "new_or_established": "Established"}, "only yr 1 - quarantined from 2027"),
+      "new_or_established": "Established"}, "losses to 30 Jun 2027 only, then"),
     # established, bought once the reform is in force -> never offsets salary
-    ({"year_of_purchase": 2027, "state": "NSW"}, "quarantined - none against salary"),
+    ({"year_of_purchase": 2027, "purchase_month": 7, "state": "NSW"}, "quarantined - none against salary"),
     # new build is exempt from the quarantine
     ({"year_of_purchase": 2028, "state": "QLD",
       "new_or_established": "New"}, "year 1, both investors"),
@@ -1520,13 +1520,13 @@ def test_ongoing_weekly_cost_reported_when_saving_stops():
     k = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 12}).run()
     assert k["kpis"]["weekly_holding_ongoing"] == pytest.approx(k["years"][1]["after_tax_cf"] / 52, abs=0.01)
     assert k["kpis"]["weekly_holding_ongoing"] < k["kpis"]["weekly_holding_cost"]
-    assert k["kpis"]["weekly_ongoing_fy"] == "FY2027-28"
+    assert k["kpis"]["weekly_ongoing_year"] == 2
 
 
 @pytest.mark.parametrize("over", [
     {"year_of_purchase": 2025},                                  # grandfathered
     {"year_of_purchase": 2026, "purchase_month": 12, "new_or_established": "New"},
-    {"year_of_purchase": 2027},                                  # year 1 already excludes it
+    {"year_of_purchase": 2027, "purchase_month": 7},             # year 1 already excludes it
 ])
 def test_no_ongoing_cost_when_year_one_is_representative(over):
     assert app.PropertyModel(over).run()["kpis"]["weekly_holding_ongoing"] is None
@@ -1557,3 +1557,55 @@ def test_licence_line(client, path):
     html = client.get(path).get_data(as_text=True)
     assert "Australian Credit Licence 390261" in html
     assert "240557" not in html
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  HOLDING YEARS THAT STRADDLE 1 JUL 2027
+# ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("year,month,months_open", [
+    (2026, 7, 12), (2026, 12, 7), (2027, 1, 6), (2027, 6, 1), (2027, 7, 0), (2027, 12, 0),
+])
+def test_year_one_saving_counts_only_months_before_reform(year, month, months_open):
+    r = app.PropertyModel({"year_of_purchase": year, "purchase_month": month}).run()
+    y1 = r["years"][0]
+    loss = -y1["net_taxable"]
+    # both default owners sit in the 30% bracket, + 2% Medicare
+    assert y1["ng_saving"] == pytest.approx(loss * months_open / 12 * 0.32, abs=1)
+    assert y1["carried_loss"] == pytest.approx(loss * (12 - months_open) / 12, abs=1)
+    assert sum(i["ng_saving_y1"] for i in r["investors"]) == pytest.approx(y1["ng_saving"], abs=1)
+    assert r["carried_loss_schedule"][0]["loss_added"] == pytest.approx(y1["carried_loss"], abs=1)
+
+
+def test_purchase_just_after_cutoff_straddles_in_year_two():
+    ys = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 5}).run()["years"]
+    assert [y["ng_open_share"] for y in ys[:3]] == [1.0, pytest.approx(2 / 12, abs=1e-3), 0.0]
+
+
+def test_profit_in_straddling_year_is_taxed_in_full():
+    o = {"weekly_rent": 1600, "purchase_price": 450_000, "deposit_pct": 0.40}
+    a = app.PropertyModel({**o, "year_of_purchase": 2027, "purchase_month": 1}).run()["years"][0]
+    b = app.PropertyModel({**o, "year_of_purchase": 2025}).run()["years"][0]
+    assert a["net_taxable"] > 0 and a["carried_loss"] == 0
+    assert a["ng_saving"] == pytest.approx(b["ng_saving"], abs=5)
+
+
+def test_cgt_discount_covers_only_months_before_reform():
+    pre = [app.PropertyModel({"year_of_purchase": y, "purchase_month": m}).run()["cgt"]["combined"]["pre_gain"]
+           for y, m in ((2026, 7), (2026, 12), (2027, 1), (2027, 6), (2027, 7))]
+    assert pre == sorted(pre, reverse=True) and pre[-1] == 0
+    # Jan 2027: half a year's growth on $750k over the adjusted cost base
+    assert pre[2] == pytest.approx(750_000 * 1.06 ** 0.5 - 743_470, abs=1)
+
+
+def test_buying_costs_not_lost_when_growth_before_reform_is_small():
+    o = {"construction_cost": 0, "purchase_month": 6, "year_of_purchase": 2027}
+    june = app.PropertyModel(o).run()["cgt"]["combined"]
+    assert june["pre_gain"] == 0
+    assert june["indexed_cost_base"] >= june["adjusted_cost_base"]
+
+
+def test_one_year_hold_across_reform_is_not_fully_discounted():
+    r = app.PropertyModel({"year_of_purchase": 2026, "purchase_month": 12, "target_sale_year": 1}).run()
+    assert r["cgt"]["combined"]["regime"] == "indexation_30min"
+    assert "only on growth to 30 Jun 2027" in _cgt_health(r)

@@ -79,8 +79,7 @@ MEDICARE_LOW_INCOME_UPPER = 34_027
 # minimum tax on the gain (apportioned across 1 Jul 2027).
 NG_CUTOFF_YEAR = 2026
 NG_CUTOFF_MONTH = 5            # 12 May 2026
-NG_QUARANTINE_FY_START = 2027  # quarantine bites from FY2027-28 (1 Jul 2027)
-CGT_REGIME_CHANGE_YEAR = 2027  # 1 Jul 2027
+CGT_REGIME_CHANGE_YEAR = 2027  # 1 Jul 2027; the loss quarantine starts the same day
 CGT_MIN_TAX_RATE = 0.30
 
 # HELP/HECS compulsory repayments — 2025-26 MARGINAL system: nil to $67,000,
@@ -516,19 +515,19 @@ def effective_tax_rate(income, medicare_rate, structure, company_tax_rate=0.30, 
         else marginal_rate(income, medicare_rate, year=year)
 
 
-def cgt_treatment(acquisition_year, hold_years, is_new_build=False, discount=0.50,
+def cgt_treatment(pre_years, hold_years, is_new_build=False, discount=0.50,
                   min_tax_applies=True, elected=None, force_old=False):
     """
     Plain-English CGT treatment for a sale after `hold_years`: the single source for every
     label on screen and in the exports. Mirrors cgt_calculation_apportioned's branches.
+    `pre_years` = years owned before 1 Jul 2027 (see years_before_reform).
     `elected` is the new-build election ("old"/"new") when known; None = not yet worked out.
     """
     pct = f"{discount * 100:.3g}%"
-    sale_year_cal = int(acquisition_year) + int(hold_years) - 1
     min_tax = " + 30% min tax" if min_tax_applies else ""
     min_tax_long = " and a 30% minimum tax" if min_tax_applies else ""
 
-    if force_old or sale_year_cal < CGT_REGIME_CHANGE_YEAR:
+    if force_old or hold_years <= pre_years:
         if discount <= 0:
             return {"short": "None", "label": "No CGT discount", "long": "no CGT discount"}
         return {"short": f"✓ {pct}", "label": f"{pct} discount",
@@ -540,7 +539,7 @@ def cgt_treatment(acquisition_year, hold_years, is_new_build=False, discount=0.5
         return {"short": f"{pct} or indexed (new build)",
                 "label": f"New build: better of {pct} discount or indexation",
                 "long": f"new build: the better of the {pct} CGT discount or indexation"}
-    if int(acquisition_year) < CGT_REGIME_CHANGE_YEAR and discount > 0:
+    if pre_years > 0 and discount > 0:
         return {"short": f"{pct} to Jun 2027, then indexed",
                 "label": f"{pct} discount to 30 Jun 2027, then indexation{min_tax}",
                 "long": f"{pct} CGT discount only on growth to 30 Jun 2027, then an "
@@ -560,6 +559,19 @@ def ng_acquired_before_cutoff(year_of_purchase, purchase_month=6):
     if yop > NG_CUTOFF_YEAR:
         return False
     return int(purchase_month) < NG_CUTOFF_MONTH
+
+
+def years_before_reform(year_of_purchase, purchase_month=6):
+    """
+    Years owned before the rules change on 1 Jul 2027. Holding years run from the purchase
+    month, so a post-cutoff purchase is counted to the month (Dec 2026 = 7/12, Jan 2027 =
+    6/12): that first year straddles the change and a whole-year count misprices it.
+    Pre-cutoff purchases keep the original whole-year count.
+    """
+    yop = int(year_of_purchase)
+    if ng_acquired_before_cutoff(yop, purchase_month):
+        return CGT_REGIME_CHANGE_YEAR - yop
+    return max(0, 12 * (CGT_REGIME_CHANGE_YEAR - yop) + 7 - int(purchase_month)) / 12
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1084,7 +1096,7 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
                                 div40_recapture, hold_years, mtr, cgt_discount,
                                 acquisition_year, sale_year_cal, cap_growth, inflation_rate,
                                 pp_share, is_new_build=False, carried_loss=0.0,
-                                min_tax_applies=True):
+                                min_tax_applies=True, pre_years=None):
     """
     CGT under the 2026-27 Budget reform. From 1 Jul 2027 the 50% discount is replaced
     by cost-base INDEXATION + a 30% MINIMUM TAX. A gain straddling 1 Jul 2027 is
@@ -1095,12 +1107,16 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
     `carried_loss` = quarantined rental losses carried to sale — deductible against the
     gain before discount/indexation, applied to the NON-discounted (post-2027) portion
     first, which is what a rational taxpayer would do.
+    `pre_years` = years owned before 1 Jul 2027; may be fractional (years_before_reform).
+    Defaults to whole calendar years from `acquisition_year`.
     `min_tax_applies` — the 30% floor targets marginal-rate taxpayers (individuals and
     trust beneficiaries); flat-rate entities (SMSF 15%, company statutory rate) keep
     their own rate on the indexed gain.
     """
     # Sold entirely before the regime change -> legacy 50% discount method.
-    if sale_year_cal < CGT_REGIME_CHANGE_YEAR:
+    if pre_years is None:
+        pre_years = max(0, CGT_REGIME_CHANGE_YEAR - acquisition_year)
+    if hold_years <= pre_years:
         res = cgt_calculation(cost_base, sale_proceeds, selling_costs, div43_claimed,
                               div40_recapture, hold_years, mtr, cgt_discount,
                               carried_loss=carried_loss)
@@ -1121,7 +1137,6 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
     old_taxable = (max(0.0, gross_cg) - old_losses_applied) * (1 - discount)
     old_method_tax = old_taxable * mtr
 
-    pre_years = max(0, CGT_REGIME_CHANGE_YEAR - acquisition_year)
     post_years = max(0, hold_years - pre_years)
 
     if pre_years <= 0:
@@ -1134,7 +1149,10 @@ def cgt_calculation_apportioned(cost_base, sale_proceeds, selling_costs, div43_c
         # Straddles 1 Jul 2027: split the gain at the growth-implied value on that date.
         value_2027 = pp_share * (1 + cap_growth) ** pre_years
         pre_gain = max(0.0, value_2027 - adjusted_cost_base)
-        indexed_cb = value_2027 * (1 + inflation_rate) ** post_years
+        # Owned for only part of a year by then: buying costs can still exceed the growth,
+        # and that shortfall stays in the cost base instead of being lost.
+        base_2027 = max(value_2027, adjusted_cost_base) if pre_years % 1 else value_2027
+        indexed_cb = base_2027 * (1 + inflation_rate) ** post_years
         post_gain = max(0.0, net_proceeds - indexed_cb)
 
     # Apply carried losses: post-2027 portion first (no discount, higher rate floor),
@@ -1485,6 +1503,8 @@ class AssetProjection:
         # _force_old_regime (regime comparison) reinstates full deductibility throughout.
         self.grandfathered = grandfathered = ng_acquired_before_cutoff(
             inp["year_of_purchase"], int(inp.get("purchase_month", 6)))
+        self.pre_reform_years = years_before_reform(self.acquisition_year,
+                                                    int(inp.get("purchase_month", 6)))
         is_new_build = inp.get("new_or_established") == "New"
         force_old = bool(inp.get("_force_old_regime", False))
         med1 = float(inp["inv1_medicare_rate"])
@@ -1536,11 +1556,20 @@ class AssetProjection:
             mtr1 = mtr_override if mtr_override else marginal_rate(inv1_income * ig, med1, year=row_cal_year)
             mtr2 = mtr_override if mtr_override else marginal_rate(inv2_income * ig, med2, year=row_cal_year)
 
-            # Whether this year's loss is quarantined: entity structures always; established
-            # individual property acquired after the cutoff once the reform bites (FY2027-28).
-            ng_reform_quarantine = (not grandfathered and not is_new_build
-                                    and row_cal_year >= NG_QUARANTINE_FY_START)
-            quarantined = (struct_quarantines or ng_reform_quarantine) and not force_old
+            # Share of this year's loss that can offset salary: none for entity structures;
+            # for established property acquired after the cutoff, only the months of this
+            # holding year that fall before 1 Jul 2027.
+            if force_old:
+                open_share = 1.0
+            elif struct_quarantines:
+                open_share = 0.0
+            elif grandfathered or is_new_build:
+                open_share = 1.0
+            else:
+                open_share = min(1.0, max(0.0, self.pre_reform_years - (y - 1)))
+                if open_share and net_taxable >= 0:
+                    open_share = 1.0   # no loss to split; the profit is taxed as usual
+            quarantined = open_share == 0
 
             loss_absorbed = 0.0
             def _exact_saving(salary, share_amt, ph, hecs, med):
@@ -1554,12 +1583,13 @@ class AssetProjection:
             sal1, sal2 = inv1_income * ig, inv2_income * ig
             if not quarantined:
                 if mtr_override:
-                    ng1 = negative_gearing_saving(inv1_net, mtr1)["saving"]
-                    ng2 = negative_gearing_saving(inv2_net, mtr2)["saving"]
+                    ng1 = negative_gearing_saving(inv1_net * open_share, mtr1)["saving"]
+                    ng2 = negative_gearing_saving(inv2_net * open_share, mtr2)["saving"]
                 else:
-                    ng1 = _exact_saving(sal1, inv1_net, ph1, hecs1, med1)
-                    ng2 = _exact_saving(sal2, inv2_net, ph2, hecs2, med2)
+                    ng1 = _exact_saving(sal1, inv1_net * open_share, ph1, hecs1, med1)
+                    ng2 = _exact_saving(sal2, inv2_net * open_share, ph2, hecs2, med2)
                 ng_total = ng1 + ng2
+                carried_loss += max(0.0, -net_taxable) * (1 - open_share)
             else:
                 # Quarantine losses (carry forward); tax any positive income at the
                 # structure's flat rate, or exactly at beneficiary brackets for trusts.
@@ -1621,7 +1651,8 @@ class AssetProjection:
                 "ng_saving": round(ng_total, 2),
                 "ng_saving_inv1": round(ng1, 2),
                 "ng_saving_inv2": round(ng2, 2),
-                "ng_quarantined": quarantined,
+                "ng_quarantined": quarantined,       # True only when the whole year is
+                "ng_open_share": round(open_share, 4),
                 "carried_loss": round(carried_loss, 2),
                 "loss_absorbed": round(loss_absorbed, 2),
                 "marginal_rate": round(mtr1 * inv1_share + mtr2 * inv2_share, 4),
@@ -1763,7 +1794,8 @@ class PropertyModel:
             return cgt_calculation_apportioned(cb, sp_price, sc, d43, d40, sale_year, mtr, disc,
                                                proj.acquisition_year, sale_year_cal, cap_growth,
                                                inflation, pp_sh, is_new_build, carried_loss=closs,
-                                               min_tax_applies=structure in ("individual", "trust"))
+                                               min_tax_applies=structure in ("individual", "trust"),
+                                               pre_years=proj.pre_reform_years)
 
         cgt_inv1 = _cgt(cost_base * inv1_share, sale_price * inv1_share, selling_costs * inv1_share,
                         div43_claimed * inv1_share, div40_recapture * inv1_share, mtr1_cgt, disc1,
@@ -1791,7 +1823,7 @@ class PropertyModel:
         election = elections.pop() if len(elections) == 1 else None
 
         def _treatment(hold, elected=None):
-            return cgt_treatment(proj.acquisition_year, hold, is_new_build, applied_discount,
+            return cgt_treatment(proj.pre_reform_years, hold, is_new_build, applied_discount,
                                  structure in ("individual", "trust"), elected, force_old_cgt)
 
         treatment = _treatment(sale_year, election)
@@ -1923,7 +1955,8 @@ class PropertyModel:
         # When the salary offset stops part-way through the hold, year 1 flatters the weekly
         # cost, so also report the first year without it.
         first_q = next((yo for yo in years_out[:sale_year] if yo["ng_quarantined"]), None)
-        ongoing = first_q if first_q and y1["ng_saving"] > 0 and not y1["ng_quarantined"] else None
+        ongoing = (first_q if first_q and y1["ng_saving"] > 0 and not y1["ng_quarantined"]
+                   and first_q["after_tax_cf"] < y1["after_tax_cf"] else None)
         kpis = {
             "purchase_price": pp,
             "loan_amount": loan_amount,
@@ -1936,8 +1969,7 @@ class PropertyModel:
             "combined_ng_saving": y1["ng_saving"],
             "weekly_holding_cost": round(y1["after_tax_cf"] / 52, 2),
             "weekly_holding_ongoing": round(ongoing["after_tax_cf"] / 52, 2) if ongoing else None,
-            "weekly_ongoing_fy": (f"FY{ongoing['calendar_year']}-"
-                                  f"{(ongoing['calendar_year'] + 1) % 100:02d}") if ongoing else None,
+            "weekly_ongoing_year": ongoing["year"] if ongoing else None,
             "sale_price": sale_price,
             "after_tax_cg": cgt_combined["after_tax_cg"],
             "irr": round(irr_val, 4) if irr_val is not None else None,
@@ -1972,13 +2004,14 @@ class PropertyModel:
 
         # ── Tax analysis tools ──
         tax_schedule = self._tax_position_schedule(inp, years_out, sale_year)
-        cgt_worksheet = self._cgt_worksheet(cgt_combined, sale_year_cal, treatment, election,
+        cgt_worksheet = self._cgt_worksheet(cgt_combined, sale_year_cal, proj.pre_reform_years, treatment, election,
                                             applied_discount, structure in ("individual", "trust"))
         carried_loss_schedule = self._carried_loss_schedule(years_out, sale_year)
 
         # health checks
         health = self._health_checks(inp, lvr, kpis, acq, y1, sale_year, treatment)
 
+        purchase_fy = proj.acquisition_year - (int(inp.get("purchase_month", 6)) < 7)
         fy_label = f"FY{sale_year_cal}-{(sale_year_cal + 1) % 100:02d}"
         return {
             "kpis": kpis,
@@ -2007,9 +2040,10 @@ class PropertyModel:
                 "applied_tax_rate": round(mtr1_cgt * inv1_share + mtr2_cgt * inv2_share, 4),
                 "borrowing_cost_y1": years_out[0].get("borrowing_cost", 0),
                 "bracket_year": int(proj.acquisition_year),
-                "fy_label_purchase": f"FY{proj.acquisition_year}-{(proj.acquisition_year + 1) % 100:02d}",
+                "fy_label_purchase": f"FY{purchase_fy}-{(purchase_fy + 1) % 100:02d}",
                 "fy_label_sale": fy_label,
                 "ng_grandfathered": proj.grandfathered or is_new_build,   # keeps the old NG rules
+                "ng_open_months": round(12 * max(0, proj.pre_reform_years)),   # to 30 Jun 2027
                 "ng_exempt_new_build": is_new_build and not proj.grandfathered,
                 "cgt_regime": cgt_combined.get("regime"),
             },
@@ -2045,7 +2079,7 @@ class PropertyModel:
             tax_salary = income_tax(income, phealth, hecs, med, year=py)
             y1 = years[0]
             if structure == "individual" and not y1.get("ng_quarantined"):
-                rental_share = y1["net_taxable"] * share
+                rental_share = y1["net_taxable"] * share * y1["ng_open_share"]
             elif structure == "trust":
                 rental_share = max(0.0, y1["net_taxable"] - y1.get("loss_absorbed", 0)) * share
             else:
@@ -2111,7 +2145,7 @@ class PropertyModel:
                 cal = yo["calendar_year"]
                 income_y = income * (1 + income_growth) ** i
                 if structure == "individual" and not yo.get("ng_quarantined"):
-                    rental_share = yo["net_taxable"] * share
+                    rental_share = yo["net_taxable"] * share * yo["ng_open_share"]
                 elif structure == "trust":
                     # only positive trust income (after absorbing carried losses) distributes
                     rental_share = max(0.0, yo["net_taxable"] - yo.get("loss_absorbed", 0)) * share
@@ -2135,7 +2169,8 @@ class PropertyModel:
                 })
         return out
 
-    def _cgt_worksheet(self, combined, sale_year_cal, treatment, election, discount, min_tax):
+    def _cgt_worksheet(self, combined, sale_year_cal, pre_years, treatment, election, discount,
+                       min_tax):
         """Tool 2 — ordered CGT worksheet incl. the pre/post-1Jul2027 apportionment."""
         c = combined
         disc = f"{discount * 100:.3g}% discount" if discount > 0 else "no discount"
@@ -2151,7 +2186,7 @@ class PropertyModel:
         if c.get("carried_loss_applied", 0) > 0:
             lines.append(("Less carried-forward rental losses applied", -c["carried_loss_applied"]))
         if c.get("regime") == "indexation_30min" and election != "old":
-            if int(self.inp["year_of_purchase"]) < CGT_REGIME_CHANGE_YEAR:
+            if pre_years > 0:
                 lines += [
                     (f"Gain to 30 Jun 2027 ({disc})", c.get("pre_gain", 0)),
                     ("  tax on that portion", c.get("pre_tax", 0)),
@@ -2194,6 +2229,7 @@ class PropertyModel:
             out.append({
                 "year": yo["year"], "calendar_year": yo["calendar_year"],
                 "quarantined": yo.get("ng_quarantined", False),
+                "open_share": yo.get("ng_open_share", 1.0),
                 "loss_added": added, "loss_absorbed": round(absorbed, 2),
                 "carried_loss_balance": round(bal, 2),
             })
@@ -2241,8 +2277,8 @@ class PropertyModel:
             elif y1["ng_quarantined"]:
                 add("info", "Negatively geared — no salary tax saving; losses store up for sale")
             else:
-                add("info", f"Negatively geared — ${y1['ng_saving']:,.0f} saved in yr 1, then "
-                            "losses store up for sale (2026-27 rules)")
+                add("info", f"Negatively geared — ${y1['ng_saving']:,.0f} saved in yr 1 (losses to "
+                            "30 Jun 2027), then losses store up for sale (2026-27 rules)")
         else:
             add("warn", f"Positively geared — ${y1['net_taxable']:,.0f} taxable, tax payable")
 
@@ -3840,7 +3876,7 @@ def build_pdf(inp, result):
         heroes = [
             ("AFTER-TAX IRR", pct(k.get("irr_levered")), "levered, on your cash"),
             ("WEEKLY POSITION", f"{money(k['weekly_holding_cost'])}/wk",
-             (f"year 1; {money(k['weekly_holding_ongoing'])}/wk from {k['weekly_ongoing_fy']}"
+             (f"year 1; {money(k['weekly_holding_ongoing'])}/wk from year {k['weekly_ongoing_year']}"
               if k.get("weekly_holding_ongoing") is not None else "year-1 after tax")),
             (f"WEALTH AT YEAR {sale_year}", kilo(R.get("property_terminal_wealth", 0)),
              "net proceeds + banked cashflow"),
@@ -3930,7 +3966,7 @@ def build_pdf(inp, result):
         ng_period, ng_note = "/yr", "year 1, both investors"
     elif ng_flow_years > 0 and first_q:
         ng_period = " (yr 1)"
-        ng_note = f"only yr 1 - quarantined from {first_q['calendar_year']}"
+        ng_note = "losses to 30 Jun 2027 only, then quarantined"
     elif first_q:
         ng_period, ng_note = "", "quarantined - none against salary"
     else:
@@ -3939,7 +3975,7 @@ def build_pdf(inp, result):
         ("Purchase price", money(k["purchase_price"]), f"{full['state']} · {full['new_or_established']}"),
         ("Cash invested", money(k["cash_invested"]), f"deposit + costs at {pct(k['lvr'], 0)} LVR"),
         ("Weekly position", f"{money(k['weekly_holding_cost'])}/wk",
-         (f"year 1 only; {money(k['weekly_holding_ongoing'])}/wk from {k['weekly_ongoing_fy']}"
+         (f"year 1 only; {money(k['weekly_holding_ongoing'])}/wk from year {k['weekly_ongoing_year']}"
           if k.get("weekly_holding_ongoing") is not None else "year-1, after tax")),
         ("NG tax saving", money(k["combined_ng_saving"]) + ng_period,
          "year 1, both investors" if ng_flow_years >= sale_year else ng_note),

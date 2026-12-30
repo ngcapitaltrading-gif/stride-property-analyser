@@ -789,14 +789,14 @@ function ngSubLabel(){
   const flowing=Y.filter(y=>!y.ng_quarantined&&y.ng_saving>0).length;
   const firstQ=Y.find(y=>y.ng_quarantined);
   if(flowing>=sale&&sale>0) return 'tax saved/yr';
-  if(flowing>0&&firstQ) return `yr 1 only — quarantined from ${firstQ.calendar_year}`;
+  if(flowing>0&&firstQ) return 'losses to 30 Jun 2027 only, then quarantined';
   if(firstQ) return 'quarantined — none vs salary';
   return 'positively geared — no offset';
 }
 function weeklySub(k,usual){
   // Year 1 can include a salary tax saving that stops on 1 Jul 2027: say what it costs after.
   return k.weekly_holding_ongoing==null?usual
-    :`year 1 only, then <b class="${clsNum(k.weekly_holding_ongoing)}" style="font-size:12px">${fmt$(k.weekly_holding_ongoing)}/wk</b> <span style="white-space:nowrap">from ${k.weekly_ongoing_fy}</span>`;
+    :`year 1 only, then <b class="${clsNum(k.weekly_holding_ongoing)}" style="font-size:12px">${fmt$(k.weekly_holding_ongoing)}/wk</b> <span style="white-space:nowrap">from year ${k.weekly_ongoing_year}</span>`;
 }
 function renderKpis(){
   const k=RESULT.kpis, p=prevKpis;
@@ -1006,7 +1006,6 @@ function renderNgExplainer(td){
   const Ys=(RESULT.years||[]).slice(0,sale);
   const y1=Ys[0]||{};
   const negYears=Ys.filter(y=>y.net_taxable<0).length;
-  const qYears=Ys.filter(y=>y.ng_quarantined).length;
   const cls=RESULT.carried_loss_schedule||[];
   const stored=cls.length?cls[Math.min(sale,cls.length)-1].carried_loss_balance:0;
   const released=(RESULT.cgt&&RESULT.cgt.combined&&RESULT.cgt.combined.carried_loss_applied)||0;
@@ -1036,12 +1035,12 @@ function renderNgExplainer(td){
       about <b>${fmt$(y1.ng_saving||0)}</b> combined in year 1.</div>`;
   }else{
     body=`<div class="text-sm mb-3"><b style="color:var(--teal)">The new rules apply to this purchase.</b>
-      ${y1.ng_quarantined?'':'Year 1 still offsets salary (quarantine begins FY2027-28), but after that '}
-      <b>${qYears} of your ${sale} held years</b> fall under the quarantine, with no loss claimable against salary.
+      ${y1.ng_quarantined?'None of the losses can be claimed against salary.'
+        :`Losses from the <b>first ${td.ng_open_months} month${td.ng_open_months===1?'':'s'}</b> (to 30 Jun 2027) still offset salary. After that, none can be claimed against salary.`}
       Those losses aren't wasted — they build up and come back at sale, where they cut the taxable capital gain
       in the CGT worksheet below.</div>
     <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
-      ${chip('Year-1 saving',fmt$(y1.ng_saving||0),y1.ng_quarantined?'quarantined from the start':'still offsets salary (pre-quarantine)')}
+      ${chip('Year-1 saving',fmt$(y1.ng_saving||0),y1.ng_quarantined?'quarantined from the start':'on losses to 30 Jun 2027')}
       ${chip('Stored by sale',fmt$(stored),'accumulated quarantined losses')}
       ${chip('Released at sale',fmt$(released),'applied against the capital gain')}
     </div>`;
@@ -1126,7 +1125,7 @@ function tabTax(){
   if(cl.some(x=>x.quarantined||x.carried_loss_balance>0)){
     $('#carried-loss-card').classList.remove('hidden');
     let lh='<thead><tr><th>Yr</th><th>FY year</th><th>Loss Added</th><th>Loss Absorbed</th><th>Carried Balance</th><th>Status</th></tr></thead><tbody>';
-    cl.forEach(x=>{lh+=`<tr><td>${x.year}</td><td>${x.calendar_year}</td><td>${fmt$(x.loss_added)}</td><td class="pos">${fmt$(x.loss_absorbed)}</td><td class="tnum">${fmt$(x.carried_loss_balance)}</td><td>${x.quarantined?'<span class="text-amber-700">quarantined</span>':'<span class="pos">flows</span>'}</td></tr>`;});
+    cl.forEach(x=>{lh+=`<tr><td>${x.year}</td><td>${x.calendar_year}</td><td>${fmt$(x.loss_added)}</td><td class="pos">${fmt$(x.loss_absorbed)}</td><td class="tnum">${fmt$(x.carried_loss_balance)}</td><td>${x.open_share>0&&x.open_share<1?'<span class="text-amber-700">part stored</span>':x.quarantined?'<span class="text-amber-700">quarantined</span>':'<span class="pos">flows</span>'}</td></tr>`;});
     $('#carried-loss-table').innerHTML=lh+'</tbody>';
   } else { $('#carried-loss-card').classList.add('hidden'); }
 
